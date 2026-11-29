@@ -24,6 +24,10 @@ output "precheck_queue_url" {
   value = module.sqs.precheck.url
 }
 
+output "screen_queue_url" {
+  value = module.sqs.screen.url
+}
+
 output "assessment_queue_url" {
   value = module.sqs.assessment.url
 }
@@ -31,6 +35,7 @@ output "assessment_queue_url" {
 output "dead_letter_queue_urls" {
   value = {
     precheck        = module.sqs.precheck_dlq.url
+    screen          = module.sqs.screen_dlq.url
     assessment      = module.sqs.assessment_dlq.url
     intake_failures = module.sqs.intake_failures.url
     pipe            = module.sqs.pipe_dlq.url
@@ -41,6 +46,7 @@ output "log_groups" {
   value = {
     intake   = module.intake_lambda.log_group
     precheck = module.precheck_lambda.log_group
+    screen   = module.screen_lambda.log_group
     worker   = module.worker_lambda.log_group
   }
 }

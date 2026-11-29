@@ -20,7 +20,11 @@ claims table stream ──Pipe (new RECEIVED items)──▶ precheck queue ─�
                                                                    │ re-reads the evidence copy, checks its hash
                                                                    │ policy, PDS version, policy term, flags
                                                                    └─▶ claims table (PRECHECKED, INELIGIBLE or NEEDS_REVIEW)
-claims table stream ──Pipe (updates to PRECHECKED)──▶ assessment queue ──▶ worker Lambda (status ASSESSING)
+claims table stream ──Pipe (updates to PRECHECKED)──▶ screen queue ──▶ screen Lambda
+                                                                   │ code checks for hidden tricks in the free text
+                                                                   │ Claude Sonnet 5: is the text malicious?
+                                                                   └─▶ claims table (SCREENED, flagged or not)
+claims table stream ──Pipe (updates to SCREENED)──▶ assessment queue ──▶ worker Lambda (status ASSESSING)
 ```
 
 The claim's status drives the flow. Each pipe watches the claims table's stream for one status and
@@ -34,8 +38,9 @@ queues the claim for the next Lambda, so no Lambda sends messages to the next on
 | `policies` table | The policy register, seeded from a JSON file. |
 | `intake-log` table | Every intake decision: accepted, duplicate, conflict or rejected, with reasons. |
 | Precheck queue | Claim ids waiting for the precheck. Dead-letter queue after 3 failed attempts. |
+| Screen queue | Claim ids waiting for the injection screen. Dead-letter queue after 3 failed attempts. |
 | Assessment queue | Claim ids waiting for the worker. Dead-letter queue after 3 failed attempts. |
-| Failure queues | Intake events that failed after Lambda's retries, and stream records either pipe could not deliver. |
+| Failure queues | Intake events that failed after Lambda's retries, and stream records any pipe could not deliver. |
 
 Intake outcomes:
 
@@ -58,6 +63,14 @@ earthquake) are the always-route rules. `claim_value_unknown`, `claimed_exceeds_
 waiting period is recorded as deferred: it is set per Insured Event, so it is checked once the cover is
 known.
 
+The injection screen reads the claimant's free text: the narrative, the incident location and the
+attachment summaries. Code looks for hidden characters, the `<claim_text>` wrapper tag, long encoded
+blocks and HTML comments. The text is then cleaned and sent to Claude Sonnet 5, which returns
+`{"malicious": true|false, "reason": "..."}`. If either finds something, the claim is flagged
+`always_route`. It still goes on to the assessment, and a person makes the decision. If the model
+cannot be reached, the claim stays PRECHECKED and ends in the screen dead-letter queue, so it never
+reaches the assessment unscreened.
+
 ## Layout
 
 ```
@@ -71,6 +84,11 @@ src/
 │   │   ├── process.py        # loads the evidence copy and policy, stores the result
 │   │   ├── checks.py         # the checks and flags, pure code
 │   │   └── pds_catalog.py    # known PDS versions and when each applies
+│   ├── screen/               # injection screen Lambda
+│   │   ├── handler.py        # entry point: SQS message → process.py
+│   │   ├── process.py        # loads the claim text, runs both screens, stores the result
+│   │   ├── checks.py         # code checks on the free text
+│   │   └── llm.py            # the Claude call and its JSON reply
 │   ├── worker/               # worker Lambda
 │   │   ├── handler.py        # entry point: SQS message → assessment.py
 │   │   └── assessment.py     # moves the claim to ASSESSING (the AI pipeline goes here)
@@ -85,14 +103,16 @@ src/
     ├── modules/              # one folder per AWS service
     │   ├── s3/               # inbox and evidence buckets
     │   ├── dynamodb/         # claims, policies and intake-log tables
-    │   ├── sqs/              # precheck and assessment queues, and the failure queues
-    │   ├── eventbridge_pipe/ # claims stream → a queue, by status; used twice
+    │   ├── sqs/              # precheck, screen and assessment queues, and the failure queues
+    │   ├── eventbridge_pipe/ # claims stream → a queue, by status; used three times
     │   └── lambda/
     │       ├── intake/       # intake Lambda, its S3 trigger and its IAM role
     │       ├── precheck/     # precheck Lambda, its SQS trigger and its IAM role
+│       ├── screen/       # screen Lambda, its SQS trigger, its IAM role and access to the API key
     │       └── worker/       # worker Lambda, its SQS trigger and its IAM role
     └── tenants/sushant/dev/  # entry point, tfvars and local state
 scripts/
+├── build_anthropic_layer.sh  # download the anthropic SDK for the screen's Lambda layer
 ├── seed_policies.py          # load a policy register into the policies table
 └── upload_claims.py          # upload claim folders: attachments first, claim JSON last
 tests/                        # pytest suite against moto; makes no AWS calls
@@ -117,6 +137,14 @@ python3 -m venv .venv
 
 ## Deploy
 
+Before the first apply, store the gateway's details in Secrets Manager as
+`insurance-claims-workflow-dev/anthropic-gateway`, a JSON secret with two keys, `api_key` and
+`base_url`. Then build the SDK layer:
+
+```bash
+scripts/build_anthropic_layer.sh
+```
+
 ```bash
 cd src/infra/tenants/sushant/dev
 terraform init
@@ -124,7 +152,7 @@ terraform plan
 terraform apply
 ```
 
-Each Lambda's zip is built during plan from its own folder in `src/lambdas` plus `src/lambdas/shared`; there is no separate build step.
+Each Lambda's zip is built during plan from its own folder in `src/lambdas` plus `src/lambdas/shared`; only the SDK layer needs the script above.
 
 ## Use it
 
