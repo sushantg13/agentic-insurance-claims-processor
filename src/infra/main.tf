@@ -9,7 +9,7 @@ locals {
 
   # Each Lambda ships only its own folder in src/lambdas, plus the shared folder.
   lambdas_dir = "${path.module}/../lambdas"
-  lambdas     = ["intake", "precheck", "worker"]
+  lambdas     = ["intake", "precheck", "screen", "worker"]
 
   packages = {
     for name in local.lambdas : name => {
@@ -34,6 +34,29 @@ data "archive_file" "lambda" {
   }
 }
 
+# Third-party Python packages. Build with scripts/build_anthropic_layer.sh first.
+data "archive_file" "anthropic_layer" {
+  type        = "zip"
+  source_dir  = "${path.module}/.build/anthropic-layer"
+  output_path = "${path.module}/.build/anthropic-layer.zip"
+}
+
+resource "aws_lambda_layer_version" "anthropic" {
+  layer_name               = "${local.prefix}-anthropic"
+  filename                 = data.archive_file.anthropic_layer.output_path
+  source_code_hash         = data.archive_file.anthropic_layer.output_base64sha256
+  compatible_runtimes      = ["python3.12"]
+  compatible_architectures = ["arm64"]
+}
+
+# The gateway's API key and base URL are put in Secrets Manager by hand, so they
+# never enter Terraform state. Terraform only looks the secret up to grant the
+# screen access to it.
+# Create it before applying, named for example insurance-claims-workflow-dev/anthropic-gateway.
+data "aws_secretsmanager_secret" "anthropic" {
+  name = "${local.prefix}/anthropic-gateway"
+}
+
 module "s3" {
   source = "./modules/s3"
 
@@ -56,6 +79,7 @@ module "sqs" {
 
   prefix                                = local.prefix
   precheck_visibility_timeout_seconds   = var.precheck_timeout_seconds * 6
+  screen_visibility_timeout_seconds     = var.screen_timeout_seconds * 6
   assessment_visibility_timeout_seconds = var.worker_timeout_seconds * 6
   max_receive_count                     = var.max_receive_count
 }
@@ -79,7 +103,8 @@ module "intake_lambda" {
 # Claim status drives the flow: each pipe watches the claims stream for one
 # status and queues the claim for the next Lambda.
 #   RECEIVED (new item)   -> precheck queue   -> precheck Lambda
-#   PRECHECKED (update)   -> assessment queue -> worker Lambda
+#   PRECHECKED (update)   -> screen queue     -> screen Lambda
+#   SCREENED (update)     -> assessment queue -> worker Lambda
 module "precheck_pipe" {
   source = "./modules/eventbridge_pipe"
 
@@ -112,18 +137,51 @@ module "precheck_lambda" {
 
 # Only the update that sets PRECHECKED matches. The precheck writes the status
 # and its record in one update, and nothing else changes a PRECHECKED claim
-# before the worker moves it on, so each claim is queued once. A duplicate
-# would be harmless: the worker only starts a claim that is still PRECHECKED.
+# before the screen moves it on, so each claim is queued once. A duplicate
+# would be harmless: the screen only runs on a claim that is still PRECHECKED.
+module "screen_pipe" {
+  source = "./modules/eventbridge_pipe"
+
+  prefix      = local.prefix
+  account_id  = local.account_id
+  name        = "claims-to-screen"
+  description = "Prechecked claims to the injection screen queue"
+  filter_pattern = {
+    eventName = ["MODIFY"]
+    dynamodb  = { NewImage = { status = { S = ["PRECHECKED"] } } }
+  }
+  claims_stream_arn     = module.dynamodb.claims_table.stream_arn
+  target_queue_arn      = module.sqs.screen.arn
+  dead_letter_queue_arn = module.sqs.pipe_dlq.arn
+}
+
+module "screen_lambda" {
+  source = "./modules/lambda/screen"
+
+  prefix               = local.prefix
+  package              = local.packages["screen"]
+  anthropic_layer_arn  = aws_lambda_layer_version.anthropic.arn
+  anthropic_secret_arn = data.aws_secretsmanager_secret.anthropic.arn
+  anthropic_model_id   = var.anthropic_model_id
+  timeout_seconds      = var.screen_timeout_seconds
+  log_retention_days   = var.log_retention_days
+  max_concurrency      = var.screen_max_concurrency
+  evidence_bucket      = module.s3.evidence_bucket
+  claims_table         = module.dynamodb.claims_table
+  screen_queue_arn     = module.sqs.screen.arn
+}
+
+# Same reasoning as the screen pipe, one status later.
 module "assessment_pipe" {
   source = "./modules/eventbridge_pipe"
 
   prefix      = local.prefix
   account_id  = local.account_id
   name        = "claims-to-assessment"
-  description = "Prechecked claims to the assessment queue"
+  description = "Screened claims to the assessment queue"
   filter_pattern = {
     eventName = ["MODIFY"]
-    dynamodb  = { NewImage = { status = { S = ["PRECHECKED"] } } }
+    dynamodb  = { NewImage = { status = { S = ["SCREENED"] } } }
   }
   claims_stream_arn     = module.dynamodb.claims_table.stream_arn
   target_queue_arn      = module.sqs.assessment.arn

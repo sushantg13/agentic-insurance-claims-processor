@@ -17,7 +17,26 @@ resource "aws_sqs_queue" "precheck_dlq" {
   sqs_managed_sse_enabled   = true
 }
 
-# Prechecked claims waiting for assessment. Messages carry only the claim id.
+# Prechecked claims waiting for the injection screen. Messages carry only the claim id.
+resource "aws_sqs_queue" "screen" {
+  name                       = "${var.prefix}-screen"
+  visibility_timeout_seconds = var.screen_visibility_timeout_seconds
+  message_retention_seconds  = 345600
+  sqs_managed_sse_enabled    = true
+
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.screen_dlq.arn
+    maxReceiveCount     = var.max_receive_count
+  })
+}
+
+resource "aws_sqs_queue" "screen_dlq" {
+  name                      = "${var.prefix}-screen-dlq"
+  message_retention_seconds = 1209600
+  sqs_managed_sse_enabled   = true
+}
+
+# Screened claims waiting for assessment. Messages carry only the claim id.
 resource "aws_sqs_queue" "assessment" {
   name                       = "${var.prefix}-assessment"
   visibility_timeout_seconds = var.assessment_visibility_timeout_seconds
@@ -43,7 +62,7 @@ resource "aws_sqs_queue" "intake_failures" {
   sqs_managed_sse_enabled   = true
 }
 
-# Stream records either pipe could not deliver to its queue.
+# Stream records any pipe could not deliver to its queue.
 resource "aws_sqs_queue" "pipe_dlq" {
   name                      = "${var.prefix}-pipe-dlq"
   message_retention_seconds = 1209600

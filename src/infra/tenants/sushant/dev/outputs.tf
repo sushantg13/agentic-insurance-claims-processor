@@ -18,6 +18,10 @@ output "intake_log_table" {
   value = module.infra.intake_log_table
 }
 
+output "screen_queue_url" {
+  value = module.infra.screen_queue_url
+}
+
 output "assessment_queue_url" {
   value = module.infra.assessment_queue_url
 }

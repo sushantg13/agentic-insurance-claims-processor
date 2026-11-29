@@ -6,6 +6,14 @@ output "precheck_dlq" {
   value = { arn = aws_sqs_queue.precheck_dlq.arn, url = aws_sqs_queue.precheck_dlq.url }
 }
 
+output "screen" {
+  value = { arn = aws_sqs_queue.screen.arn, url = aws_sqs_queue.screen.url }
+}
+
+output "screen_dlq" {
+  value = { arn = aws_sqs_queue.screen_dlq.arn, url = aws_sqs_queue.screen_dlq.url }
+}
+
 output "assessment" {
   value = { arn = aws_sqs_queue.assessment.arn, url = aws_sqs_queue.assessment.url }
 }

@@ -60,6 +60,24 @@ variable "precheck_max_concurrency" {
   default     = 5
 }
 
+variable "screen_timeout_seconds" {
+  description = "Timeout for the screen Lambda, which waits on one model call. The screen queue's visibility timeout is six times this."
+  type        = number
+  default     = 60
+}
+
+variable "screen_max_concurrency" {
+  description = "Most screen Lambdas that SQS may run at once. Each makes a model call, so keep it within the API rate limit. Minimum 2."
+  type        = number
+  default     = 2
+}
+
+variable "anthropic_model_id" {
+  description = "Model the screen calls, as the gateway names it."
+  type        = string
+  default     = "au.anthropic.claude-sonnet-5"
+}
+
 variable "worker_timeout_seconds" {
   description = "Timeout for the assessment worker Lambda. The queue's visibility timeout is six times this."
   type        = number

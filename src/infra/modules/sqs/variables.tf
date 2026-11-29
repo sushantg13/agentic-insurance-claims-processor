@@ -8,6 +8,11 @@ variable "precheck_visibility_timeout_seconds" {
   type        = number
 }
 
+variable "screen_visibility_timeout_seconds" {
+  description = "How long a claim message stays hidden while the screen processes it. Keep it at least six times the screen timeout."
+  type        = number
+}
+
 variable "assessment_visibility_timeout_seconds" {
   description = "How long a claim message stays hidden while a worker processes it. Keep it at least six times the worker timeout."
   type        = number
