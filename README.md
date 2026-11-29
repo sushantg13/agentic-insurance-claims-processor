@@ -23,7 +23,7 @@ claims table stream ──Pipe (new RECEIVED items)──▶ precheck queue ─�
 claims table stream ──Pipe (updates to PRECHECKED)──▶ screen queue ──▶ screen Lambda
                                                                    │ code checks for hidden tricks in the free text
                                                                    │ Claude Sonnet 5: is the text malicious?
-                                                                   └─▶ claims table (SCREENED, flagged or not)
+                                                                   └─▶ claims table (SCREENED, or FLAGGED for a person)
 claims table stream ──Pipe (updates to SCREENED)──▶ assessment queue ──▶ worker Lambda (status ASSESSING)
 ```
 
@@ -66,8 +66,9 @@ known.
 The injection screen reads the claimant's free text: the narrative, the incident location and the
 attachment summaries. Code looks for hidden characters, the `<claim_text>` wrapper tag, long encoded
 blocks and HTML comments. The text is then cleaned and sent to Claude Sonnet 5, which returns
-`{"malicious": true|false, "reason": "..."}`. If either finds something, the claim is flagged
-`always_route`. It still goes on to the assessment, and a person makes the decision. If the model
+`{"malicious": true|false, "reason": "..."}`. If either finds something, the claim becomes FLAGGED
+and waits for a person: no AI stage reads its text, because the assessment pipe only passes SCREENED
+claims. The reasons are kept on the claim under `screen`. If the model
 cannot be reached, the claim stays PRECHECKED and ends in the screen dead-letter queue, so it never
 reaches the assessment unscreened.
 
