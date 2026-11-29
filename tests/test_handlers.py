@@ -58,6 +58,13 @@ def test_redelivered_message_does_not_restart_assessment(aws):
     assert aws.claims.get_item(Key={"claim_id": "CLM-2026-000101"})["Item"] == started
 
 
+def test_flagged_claim_is_never_assessed(aws):
+    aws.claims.put_item(Item={"claim_id": "CLM-2026-000101", "status": "FLAGGED"})
+
+    assert start_assessment("CLM-2026-000101", aws.claims) is not StartOutcome.STARTED
+    assert aws.claims.get_item(Key={"claim_id": "CLM-2026-000101"})["Item"]["status"] == "FLAGGED"
+
+
 def test_message_for_unknown_claim_is_dropped_without_creating_it(aws):
     assert start_assessment("CLM-0000-000000", aws.claims) is StartOutcome.NOT_FOUND
     assert "Item" not in aws.claims.get_item(Key={"claim_id": "CLM-0000-000000"})

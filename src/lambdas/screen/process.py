@@ -2,10 +2,10 @@
 
 The claimant's free text is checked by code for hidden tricks, then cleaned
 and sent to Claude for a verdict. Either one finding something flags the
-claim: it still goes on to the assessment, but always routes to a person.
+claim: it becomes FLAGGED and waits for a person. No AI stage reads it.
 
-The result moves the claim from PRECHECKED to SCREENED in one conditional
-write. If the model cannot be reached the error is raised, SQS retries, and
+The result moves the claim from PRECHECKED to SCREENED or FLAGGED in one
+conditional write. Only SCREENED claims go on to the assessment. If the model cannot be reached the error is raised, SQS retries, and
 after the last attempt the claim waits in the dead-letter queue. It never
 reaches the assessment unscreened.
 """
@@ -25,6 +25,7 @@ from shared.log import log
 
 STATUS_PRECHECKED = "PRECHECKED"
 STATUS_SCREENED = "SCREENED"
+STATUS_FLAGGED = "FLAGGED"
 
 
 class RunOutcome(str, Enum):
@@ -59,7 +60,6 @@ def screen_claim(claim_id: str, deps: ScreenDeps) -> RunOutcome:
 
     record = {
         "flagged": flagged,
-        "always_route": flagged,
         "code_findings": findings,
         "model_verdict": verdict,
         "screened_at": deps.now().isoformat(),
@@ -67,11 +67,11 @@ def screen_claim(claim_id: str, deps: ScreenDeps) -> RunOutcome:
     try:
         deps.claims.update_item(
             Key={"claim_id": claim_id},
-            UpdateExpression="SET #status = :screened, screen = :screen, updated_at = :ts",
+            UpdateExpression="SET #status = :next, screen = :screen, updated_at = :ts",
             ConditionExpression="#status = :prechecked",
             ExpressionAttributeNames={"#status": "status"},
             ExpressionAttributeValues={
-                ":screened": STATUS_SCREENED,
+                ":next": STATUS_FLAGGED if flagged else STATUS_SCREENED,
                 ":screen": record,
                 ":prechecked": STATUS_PRECHECKED,
                 ":ts": record["screened_at"],
