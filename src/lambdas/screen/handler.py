@@ -7,11 +7,11 @@ import os
 from functools import partial
 from typing import Any
 
-import anthropic
 import boto3
 
 from screen.llm import ask_claude
 from screen.process import ScreenDeps, screen_claim
+from shared.gateway import gateway_client
 from shared.log import log
 
 _deps: ScreenDeps | None = None
@@ -20,11 +20,7 @@ _deps: ScreenDeps | None = None
 def _get_deps() -> ScreenDeps:
     global _deps
     if _deps is None:
-        # The secret holds {"api_key": ..., "base_url": ...} for the gateway that
-        # forwards to Claude on Bedrock. Read once per cold start, never logged.
-        secret = boto3.client("secretsmanager").get_secret_value(SecretId=os.environ["ANTHROPIC_SECRET_ARN"])
-        gateway = json.loads(secret["SecretString"])
-        client = anthropic.Anthropic(api_key=gateway["api_key"], base_url=gateway["base_url"])
+        client = gateway_client()
         _deps = ScreenDeps(
             s3=boto3.client("s3"),
             claims=boto3.resource("dynamodb").Table(os.environ["CLAIMS_TABLE"]),

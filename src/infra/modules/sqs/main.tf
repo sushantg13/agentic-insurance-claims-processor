@@ -36,7 +36,26 @@ resource "aws_sqs_queue" "screen_dlq" {
   sqs_managed_sse_enabled   = true
 }
 
-# Screened claims waiting for assessment. Messages carry only the claim id.
+# Screened claims waiting for the fact extractor. Messages carry only the claim id.
+resource "aws_sqs_queue" "fact_extractor" {
+  name                       = "${var.prefix}-fact-extractor"
+  visibility_timeout_seconds = var.fact_extractor_visibility_timeout_seconds
+  message_retention_seconds  = 345600
+  sqs_managed_sse_enabled    = true
+
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.fact_extractor_dlq.arn
+    maxReceiveCount     = var.max_receive_count
+  })
+}
+
+resource "aws_sqs_queue" "fact_extractor_dlq" {
+  name                      = "${var.prefix}-fact-extractor-dlq"
+  message_retention_seconds = 1209600
+  sqs_managed_sse_enabled   = true
+}
+
+# Claims with a fact sheet, waiting for assessment. Messages carry only the claim id.
 resource "aws_sqs_queue" "assessment" {
   name                       = "${var.prefix}-assessment"
   visibility_timeout_seconds = var.assessment_visibility_timeout_seconds

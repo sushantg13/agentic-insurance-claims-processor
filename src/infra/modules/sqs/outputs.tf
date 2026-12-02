@@ -14,6 +14,14 @@ output "screen_dlq" {
   value = { arn = aws_sqs_queue.screen_dlq.arn, url = aws_sqs_queue.screen_dlq.url }
 }
 
+output "fact_extractor" {
+  value = { arn = aws_sqs_queue.fact_extractor.arn, url = aws_sqs_queue.fact_extractor.url }
+}
+
+output "fact_extractor_dlq" {
+  value = { arn = aws_sqs_queue.fact_extractor_dlq.arn, url = aws_sqs_queue.fact_extractor_dlq.url }
+}
+
 output "assessment" {
   value = { arn = aws_sqs_queue.assessment.arn, url = aws_sqs_queue.assessment.url }
 }

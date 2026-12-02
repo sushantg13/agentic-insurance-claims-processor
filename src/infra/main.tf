@@ -8,8 +8,9 @@ locals {
   prefix     = "${var.project}-${var.env}"
 
   # Each Lambda ships only its own folder in src/lambdas, plus the shared folder.
+  # Markdown files are included because the fact extractor's prompt is one.
   lambdas_dir = "${path.module}/../lambdas"
-  lambdas     = ["intake", "precheck", "screen", "worker"]
+  lambdas     = ["intake", "precheck", "screen", "fact_extractor", "worker"]
 
   packages = {
     for name in local.lambdas : name => {
@@ -26,7 +27,7 @@ data "archive_file" "lambda" {
   output_path = "${path.module}/.build/${each.key}.zip"
 
   dynamic "source" {
-    for_each = fileset(local.lambdas_dir, "{${each.key},shared}/*.py")
+    for_each = fileset(local.lambdas_dir, "{${each.key},shared}/*.{py,md}")
     content {
       content  = file("${local.lambdas_dir}/${source.value}")
       filename = source.value
@@ -51,7 +52,7 @@ resource "aws_lambda_layer_version" "anthropic" {
 
 # The gateway's API key and base URL are put in Secrets Manager by hand, so they
 # never enter Terraform state. Terraform only looks the secret up to grant the
-# screen access to it.
+# screen and fact extractor access to it.
 # Create it before applying, named for example insurance-claims-workflow-dev/anthropic-gateway.
 data "aws_secretsmanager_secret" "anthropic" {
   name = "${local.prefix}/anthropic-gateway"
@@ -77,11 +78,12 @@ module "dynamodb" {
 module "sqs" {
   source = "./modules/sqs"
 
-  prefix                                = local.prefix
-  precheck_visibility_timeout_seconds   = var.precheck_timeout_seconds * 6
-  screen_visibility_timeout_seconds     = var.screen_timeout_seconds * 6
-  assessment_visibility_timeout_seconds = var.worker_timeout_seconds * 6
-  max_receive_count                     = var.max_receive_count
+  prefix                                    = local.prefix
+  precheck_visibility_timeout_seconds       = var.precheck_timeout_seconds * 6
+  screen_visibility_timeout_seconds         = var.screen_timeout_seconds * 6
+  fact_extractor_visibility_timeout_seconds = var.fact_extractor_timeout_seconds * 6
+  assessment_visibility_timeout_seconds     = var.worker_timeout_seconds * 6
+  max_receive_count                         = var.max_receive_count
 }
 
 module "intake_lambda" {
@@ -104,7 +106,8 @@ module "intake_lambda" {
 # status and queues the claim for the next Lambda.
 #   RECEIVED (new item)   -> precheck queue   -> precheck Lambda
 #   PRECHECKED (update)   -> screen queue     -> screen Lambda
-#   SCREENED (update)     -> assessment queue -> worker Lambda
+#   SCREENED (update)     -> fact extractor queue -> fact extractor Lambda
+#   EXTRACTED (update)    -> assessment queue -> worker Lambda
 module "precheck_pipe" {
   source = "./modules/eventbridge_pipe"
 
@@ -171,17 +174,50 @@ module "screen_lambda" {
   screen_queue_arn     = module.sqs.screen.arn
 }
 
-# Same reasoning as the screen pipe, one status later.
+# Same reasoning as the screen pipe, one status later. FLAGGED claims never match.
+module "fact_extractor_pipe" {
+  source = "./modules/eventbridge_pipe"
+
+  prefix      = local.prefix
+  account_id  = local.account_id
+  name        = "claims-to-fact-extractor"
+  description = "Screened claims to the fact extractor queue"
+  filter_pattern = {
+    eventName = ["MODIFY"]
+    dynamodb  = { NewImage = { status = { S = ["SCREENED"] } } }
+  }
+  claims_stream_arn     = module.dynamodb.claims_table.stream_arn
+  target_queue_arn      = module.sqs.fact_extractor.arn
+  dead_letter_queue_arn = module.sqs.pipe_dlq.arn
+}
+
+module "fact_extractor_lambda" {
+  source = "./modules/lambda/fact_extractor"
+
+  prefix                   = local.prefix
+  package                  = local.packages["fact_extractor"]
+  anthropic_layer_arn      = aws_lambda_layer_version.anthropic.arn
+  anthropic_secret_arn     = data.aws_secretsmanager_secret.anthropic.arn
+  anthropic_model_id       = var.anthropic_model_id
+  timeout_seconds          = var.fact_extractor_timeout_seconds
+  log_retention_days       = var.log_retention_days
+  max_concurrency          = var.fact_extractor_max_concurrency
+  evidence_bucket          = module.s3.evidence_bucket
+  claims_table             = module.dynamodb.claims_table
+  fact_extractor_queue_arn = module.sqs.fact_extractor.arn
+}
+
+# Same reasoning again, one status later.
 module "assessment_pipe" {
   source = "./modules/eventbridge_pipe"
 
   prefix      = local.prefix
   account_id  = local.account_id
   name        = "claims-to-assessment"
-  description = "Screened claims to the assessment queue"
+  description = "Claims with a fact sheet to the assessment queue"
   filter_pattern = {
     eventName = ["MODIFY"]
-    dynamodb  = { NewImage = { status = { S = ["SCREENED"] } } }
+    dynamodb  = { NewImage = { status = { S = ["EXTRACTED"] } } }
   }
   claims_stream_arn     = module.dynamodb.claims_table.stream_arn
   target_queue_arn      = module.sqs.assessment.arn

@@ -22,6 +22,10 @@ output "screen_queue_url" {
   value = module.infra.screen_queue_url
 }
 
+output "fact_extractor_queue_url" {
+  value = module.infra.fact_extractor_queue_url
+}
+
 output "assessment_queue_url" {
   value = module.infra.assessment_queue_url
 }
