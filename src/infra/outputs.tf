@@ -8,6 +8,11 @@ output "evidence_bucket" {
   value       = module.s3.evidence_bucket.id
 }
 
+output "knowledge_bucket" {
+  description = "Upload each PDS's OKF bundle here with scripts/upload_pds.py."
+  value       = module.s3.knowledge_bucket.id
+}
+
 output "claims_table" {
   value = module.dynamodb.claims_table.name
 }

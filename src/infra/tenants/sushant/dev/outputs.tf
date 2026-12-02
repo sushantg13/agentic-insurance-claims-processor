@@ -6,6 +6,10 @@ output "evidence_bucket" {
   value = module.infra.evidence_bucket
 }
 
+output "knowledge_bucket" {
+  value = module.infra.knowledge_bucket
+}
+
 output "claims_table" {
   value = module.infra.claims_table
 }

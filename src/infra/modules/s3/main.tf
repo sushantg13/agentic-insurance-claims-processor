@@ -96,7 +96,91 @@ resource "aws_s3_bucket_policy" "evidence" {
   depends_on = [aws_s3_bucket_public_access_block.evidence]
 }
 
-# Both buckets refuse any request that does not use TLS.
+# Knowledge: one folder per PDS, named by its pds_id, holding its OKF bundle.
+# A PDS is never changed: a new version is a new pds_id in a new folder. The
+# bucket policy below refuses overwrites and deletes, so no versioning is needed.
+resource "aws_s3_bucket" "knowledge" {
+  bucket = "${var.prefix}-knowledge-${var.account_id}"
+}
+
+resource "aws_s3_bucket_public_access_block" "knowledge" {
+  bucket                  = aws_s3_bucket.knowledge.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "knowledge" {
+  bucket = aws_s3_bucket.knowledge.id
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "knowledge" {
+  bucket     = aws_s3_bucket.knowledge.id
+  policy     = data.aws_iam_policy_document.knowledge.json
+  depends_on = [aws_s3_bucket_public_access_block.knowledge]
+}
+
+data "aws_iam_policy_document" "knowledge" {
+  statement {
+    sid       = "DenyInsecureTransport"
+    effect    = "Deny"
+    actions   = ["s3:*"]
+    resources = [aws_s3_bucket.knowledge.arn, "${aws_s3_bucket.knowledge.arn}/*"]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+
+  # An upload must say "only if no file has this name yet" (If-None-Match: *).
+  # A plain upload over an existing file is refused, whoever sends it.
+  statement {
+    sid       = "DenyOverwrites"
+    effect    = "Deny"
+    actions   = ["s3:PutObject"]
+    resources = ["${aws_s3_bucket.knowledge.arn}/*"]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+
+    condition {
+      test     = "Null"
+      variable = "s3:if-none-match"
+      values   = ["true"]
+    }
+  }
+
+  statement {
+    sid       = "DenyDeletes"
+    effect    = "Deny"
+    actions   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
+    resources = ["${aws_s3_bucket.knowledge.arn}/*"]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+  }
+}
+
+# Both buckets refuse any request that does not use TLS. The knowledge bucket
+# has the same statement in its own policy above.
 data "aws_iam_policy_document" "tls_only" {
   for_each = {
     inbox    = aws_s3_bucket.inbox.arn
