@@ -72,8 +72,20 @@ variable "screen_max_concurrency" {
   default     = 2
 }
 
+variable "fact_extractor_timeout_seconds" {
+  description = "Timeout for the fact extractor Lambda, which waits on one long model reply. Its queue's visibility timeout is six times this."
+  type        = number
+  default     = 300
+}
+
+variable "fact_extractor_max_concurrency" {
+  description = "Most fact extractor Lambdas that SQS may run at once. Each makes a model call, so keep it within the API rate limit. Minimum 2."
+  type        = number
+  default     = 2
+}
+
 variable "anthropic_model_id" {
-  description = "Model the screen calls, as the gateway names it."
+  description = "Model the screen and fact extractor call, as the gateway names it."
   type        = string
   default     = "au.anthropic.claude-sonnet-5"
 }

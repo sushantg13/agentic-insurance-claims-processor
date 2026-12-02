@@ -12,7 +12,6 @@ reaches the assessment unscreened.
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
@@ -20,8 +19,10 @@ from typing import Any, Callable
 
 from botocore.exceptions import ClientError
 
-from screen.checks import clean, code_findings, free_text
+from screen.checks import code_findings, free_text
+from shared.evidence import load_claim
 from shared.log import log
+from shared.text import clean
 
 STATUS_PRECHECKED = "PRECHECKED"
 STATUS_SCREENED = "SCREENED"
@@ -53,7 +54,7 @@ def screen_claim(claim_id: str, deps: ScreenDeps) -> RunOutcome:
         log("screen.already_done", claim_id=claim_id, status=item.get("status"))
         return RunOutcome.ALREADY_DONE
 
-    text = free_text(_load_claim(deps.s3, item))
+    text = free_text(load_claim(deps.s3, item))
     findings = code_findings(text)
     verdict = deps.ask_model(clean(text))
     flagged = bool(findings) or verdict["malicious"]
@@ -86,12 +87,3 @@ def screen_claim(claim_id: str, deps: ScreenDeps) -> RunOutcome:
     log("screen.flagged" if flagged else "screen.clear", claim_id=claim_id, code_findings=findings)
     return RunOutcome.DONE
 
-
-def _load_claim(s3: Any, item: dict) -> dict:
-    """Read the exact claim version intake stored. The precheck has already verified its hash."""
-    record = next(e for e in item["evidence"] if e["kind"] == "claim")
-    bucket, key = record["stored_at"].removeprefix("s3://").split("/", 1)
-    request = {"Bucket": bucket, "Key": key}
-    if record.get("version_id"):
-        request["VersionId"] = record["version_id"]
-    return json.loads(s3.get_object(**request)["Body"].read())

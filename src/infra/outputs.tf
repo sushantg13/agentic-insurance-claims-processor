@@ -28,6 +28,10 @@ output "screen_queue_url" {
   value = module.sqs.screen.url
 }
 
+output "fact_extractor_queue_url" {
+  value = module.sqs.fact_extractor.url
+}
+
 output "assessment_queue_url" {
   value = module.sqs.assessment.url
 }
@@ -36,6 +40,7 @@ output "dead_letter_queue_urls" {
   value = {
     precheck        = module.sqs.precheck_dlq.url
     screen          = module.sqs.screen_dlq.url
+    fact_extractor  = module.sqs.fact_extractor_dlq.url
     assessment      = module.sqs.assessment_dlq.url
     intake_failures = module.sqs.intake_failures.url
     pipe            = module.sqs.pipe_dlq.url
@@ -44,9 +49,10 @@ output "dead_letter_queue_urls" {
 
 output "log_groups" {
   value = {
-    intake   = module.intake_lambda.log_group
-    precheck = module.precheck_lambda.log_group
-    screen   = module.screen_lambda.log_group
-    worker   = module.worker_lambda.log_group
+    intake         = module.intake_lambda.log_group
+    precheck       = module.precheck_lambda.log_group
+    screen         = module.screen_lambda.log_group
+    fact_extractor = module.fact_extractor_lambda.log_group
+    worker         = module.worker_lambda.log_group
   }
 }

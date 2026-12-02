@@ -24,7 +24,11 @@ claims table stream ──Pipe (updates to PRECHECKED)──▶ screen queue ─
                                                                    │ code checks for hidden tricks in the free text
                                                                    │ Claude Sonnet 5: is the text malicious?
                                                                    └─▶ claims table (SCREENED, or FLAGGED for a person)
-claims table stream ──Pipe (updates to SCREENED)──▶ assessment queue ──▶ worker Lambda (status ASSESSING)
+claims table stream ──Pipe (updates to SCREENED)──▶ fact extractor queue ──▶ fact extractor Lambda
+                                                                   │ Claude Sonnet 5: every fact, each with its exact quote
+                                                                   │ code drops any fact whose quote is not in the text
+                                                                   └─▶ claims table (EXTRACTED, FLAGGED or NEEDS_REVIEW)
+claims table stream ──Pipe (updates to EXTRACTED)──▶ assessment queue ──▶ worker Lambda (status ASSESSING)
 ```
 
 The claim's status drives the flow. Each pipe watches the claims table's stream for one status and
@@ -39,6 +43,7 @@ queues the claim for the next Lambda, so no Lambda sends messages to the next on
 | `intake-log` table | Every intake decision: accepted, duplicate, conflict or rejected, with reasons. |
 | Precheck queue | Claim ids waiting for the precheck. Dead-letter queue after 3 failed attempts. |
 | Screen queue | Claim ids waiting for the injection screen. Dead-letter queue after 3 failed attempts. |
+| Fact extractor queue | Claim ids waiting for the fact extractor. Dead-letter queue after 3 failed attempts. |
 | Assessment queue | Claim ids waiting for the worker. Dead-letter queue after 3 failed attempts. |
 | Failure queues | Intake events that failed after Lambda's retries, and stream records any pipe could not deliver. |
 
@@ -67,10 +72,21 @@ The injection screen reads the claimant's free text: the narrative, the incident
 attachment summaries. Code looks for hidden characters, the `<claim_text>` wrapper tag, long encoded
 blocks and HTML comments. The text is then cleaned and sent to Claude Sonnet 5, which returns
 `{"malicious": true|false, "reason": "..."}`. If either finds something, the claim becomes FLAGGED
-and waits for a person: no AI stage reads its text, because the assessment pipe only passes SCREENED
-claims. The reasons are kept on the claim under `screen`. If the model
+and waits for a person: no AI stage reads its text, because only SCREENED claims go on to the fact
+extractor. The reasons are kept on the claim under `screen`. If the model
 cannot be reached, the claim stays PRECHECKED and ends in the screen dead-letter queue, so it never
 reaches the assessment unscreened.
+
+The fact extractor turns the same free text into a fact sheet. There is no fixed list of fields: Claude
+records every fact the text states, one idea per fact, in the claimant's own terms, with the exact words
+it came from and whether the claimant was unsure. The rules and worked examples are in
+[system_prompt.md](src/lambdas/fact_extractor/system_prompt.md). Code then checks every quote against
+the text and keeps any fact whose quote is not there under `unsupported`, out of the sheet. The result
+is stored on the claim under `facts`:
+
+- **EXTRACTED**: at least one fact stands. The claim goes on to the assessment.
+- **FLAGGED**: the model found text addressed to an AI. A person looks.
+- **NEEDS_REVIEW**: the model gave no sheet, or no fact passed the quote check.
 
 ## Layout
 
@@ -90,11 +106,20 @@ src/
 │   │   ├── process.py        # loads the claim text, runs both screens, stores the result
 │   │   ├── checks.py         # code checks on the free text
 │   │   └── llm.py            # the Claude call and its JSON reply
+│   ├── fact_extractor/       # fact extractor Lambda
+│   │   ├── handler.py        # entry point: SQS message → process.py
+│   │   ├── process.py        # loads the claim text, asks for the sheet, checks it, stores it
+│   │   ├── system_prompt.md  # the extraction rules and worked examples
+│   │   ├── llm.py            # the message, the JSON schema and the Claude call
+│   │   └── quotes.py         # the quote check, pure code
 │   ├── worker/               # worker Lambda
 │   │   ├── handler.py        # entry point: SQS message → assessment.py
 │   │   └── assessment.py     # moves the claim to ASSESSING (the AI pipeline goes here)
 │   └── shared/               # copied into every Lambda's zip
+│       ├── evidence.py       # reads the claim copy from the evidence bucket
+│       ├── gateway.py        # the Claude client, from the gateway secret
 │       ├── log.py            # one JSON log line per event
+│       ├── text.py           # cleans free text before a model reads it
 │       └── validation.py     # shape checks on the claim JSON
 └── infra/                    # Terraform root module: wires the modules together
     ├── main.tf               # builds the zips and calls the modules
@@ -104,16 +129,17 @@ src/
     ├── modules/              # one folder per AWS service
     │   ├── s3/               # inbox and evidence buckets
     │   ├── dynamodb/         # claims, policies and intake-log tables
-    │   ├── sqs/              # precheck, screen and assessment queues, and the failure queues
-    │   ├── eventbridge_pipe/ # claims stream → a queue, by status; used three times
+    │   ├── sqs/              # a queue per stage, and the failure queues
+    │   ├── eventbridge_pipe/ # claims stream → a queue, by status; used once per stage
     │   └── lambda/
     │       ├── intake/       # intake Lambda, its S3 trigger and its IAM role
     │       ├── precheck/     # precheck Lambda, its SQS trigger and its IAM role
-│       ├── screen/       # screen Lambda, its SQS trigger, its IAM role and access to the API key
+    │       ├── screen/       # screen Lambda, its SQS trigger, its IAM role and access to the API key
+    │       ├── fact_extractor/ # the same, for the fact extractor
     │       └── worker/       # worker Lambda, its SQS trigger and its IAM role
     └── tenants/sushant/dev/  # entry point, tfvars and local state
 scripts/
-├── build_anthropic_layer.sh  # download the anthropic SDK for the screen's Lambda layer
+├── build_anthropic_layer.sh  # download the anthropic SDK for the model Lambdas' layer
 ├── seed_policies.py          # load a policy register into the policies table
 └── upload_claims.py          # upload claim folders: attachments first, claim JSON last
 tests/                        # pytest suite against moto; makes no AWS calls
