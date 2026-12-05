@@ -9,8 +9,8 @@ The loop is written out by hand so every step is visible:
         if it called answer -> check the citations; if they hold, stop
                                if not, send the problems back once
 
-Each turn is recorded in `steps` with the text Claude wrote before its tool
-calls, which is its reasoning for that step.
+Each turn is recorded in `steps` with its reasoning: the `why` the read tool
+asks for, or the text Claude wrote before calling answer.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from coverage.citations import check_citations
+from coverage.citations import check_citations, unread_terms
 from coverage.knowledge import MAX_FILES_PER_CALL, Knowledge
 
 SYSTEM = (Path(__file__).parent / "system_prompt.md").read_text()
@@ -31,12 +31,15 @@ TOOLS = [
         "name": "read",
         "description": (
             "Read Markdown files from the PDS folder. Paths are from the folder's root, "
-            f"such as index.md or glossary/theft.md. Up to {MAX_FILES_PER_CALL} files per call."
+            f"such as index.md or some-folder/file.md. Up to {MAX_FILES_PER_CALL} files per call."
         ),
         "input_schema": {
             "type": "object",
-            "properties": {"paths": {"type": "array", "items": {"type": "string"}}},
-            "required": ["paths"],
+            "properties": {
+                "why": {"type": "string", "description": "One sentence: what you are looking for and why."},
+                "paths": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["why", "paths"],
         },
     },
     {
@@ -82,6 +85,7 @@ class Step:
 class Result:
     answer: dict
     steps: list[Step] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)  # gaps that do not stop the answer
 
 
 def build_message(facts: list[str], policy: dict) -> str:
@@ -112,13 +116,13 @@ def find_cover(client: Any, model: str, knowledge: Knowledge, message: str) -> R
         for call in (b for b in response.content if b.type == "tool_use"):
             if call.name == "read":
                 paths = call.input.get("paths", [])
-                steps.append(Step(turn, reasoning, "read", paths))
+                steps.append(Step(turn, call.input.get("why") or reasoning, "read", paths))
                 results.append(_result(call.id, knowledge.read(paths)))
             elif call.name == "answer":
                 problems = check_citations(call.input, knowledge)
                 steps.append(Step(turn, reasoning, "answer", problems or "citations hold"))
                 if not problems:
-                    return Result(answer=call.input, steps=steps)
+                    return Result(answer=call.input, steps=steps, warnings=unread_terms(call.input, knowledge))
                 if citation_retry_used:
                     raise NoAnswer("citations failed twice: " + "; ".join(problems))
                 citation_retry_used = True

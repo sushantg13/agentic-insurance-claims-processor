@@ -1,7 +1,12 @@
-"""The citation check: every snippet must come, word for word, from a file the agent read."""
+"""The citation check: every snippet must come, word for word, from a file the agent read.
+
+Defined terms linked inside a snippet but never read are only warned about: an answer still
+stands without them, but the trace shows the gap.
+"""
 
 from __future__ import annotations
 
+import posixpath
 import re
 
 from coverage.knowledge import Knowledge, OutsidePds, inside_pds
@@ -10,6 +15,7 @@ from coverage.knowledge import Knowledge, OutsidePds, inside_pds
 LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")  # [Theft](../glossary/theft.md) -> Theft
 FOOTNOTE = re.compile(r"\[\^[^\]]*\]")  # [^pds]
 BOLD = re.compile(r"\*\*")
+LINK_TARGET = re.compile(r"\]\(([^)#\s]+)")  # [Home](home.md#anchor) -> home.md
 
 
 def plain(text: str) -> str:
@@ -39,3 +45,26 @@ def check_citations(answer: dict, knowledge: Knowledge) -> list[str]:
         elif snippet not in plain(knowledge.files[path]):
             problems.append(f"citation {n}: the snippet is not word for word in {path}")
     return problems
+
+
+def unread_terms(answer: dict, knowledge: Knowledge) -> list[str]:
+    """A warning for each file a cited snippet links to that the agent never read."""
+    warnings = []
+    for n, citation in enumerate(answer.get("citations", []), start=1):
+        path = inside_pds(citation["path"])  # already checked by check_citations
+        for linked in unread_links(path, citation["snippet"], knowledge):
+            warnings.append(f"citation {n} links to {linked}, which was not read")
+    return warnings
+
+
+def unread_links(path: str, snippet: str, knowledge: Knowledge) -> list[str]:
+    """Files the snippet links to that the agent never read. Links are relative to the cited file."""
+    unread = []
+    for target in LINK_TARGET.findall(snippet):
+        try:
+            linked = inside_pds(posixpath.join(posixpath.dirname(path), target))
+        except OutsidePds:
+            continue  # not a file in this PDS, such as a web link
+        if linked != path and linked not in knowledge.files and linked not in unread:
+            unread.append(linked)
+    return unread

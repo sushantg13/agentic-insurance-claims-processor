@@ -108,6 +108,8 @@ def run(name: str, facts: list[str], expected: str, client, model: str, s3, buck
     print(f"  {answer['reason']}")
     for citation in answer["citations"]:
         print(f"  cite {citation['path']}: {citation['snippet']!r}")
+    for warning in result.warnings:
+        print(f"  WARNING: {warning}")
     print(f"  files read: {len(knowledge.reads)}")
 
 
