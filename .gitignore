@@ -53,3 +53,4 @@ src/infra/.build/
 # Local copies of PDS knowledge bundles for upload_pds.py. Never committed:
 # the bundles live in the knowledge bucket.
 /pds-corpus/
+/fact-sheets/

@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import re
 
-from shared.text import clean
+from shared.text import clean, reference_numbers
 
 
 def sources(claim: dict) -> dict[str, str]:
     """Each piece of free text the claimant wrote, cleaned, keyed by the name the model cites."""
     texts = {"narrative": claim["narrative"], "incident_location": claim["incident"].get("location", "")}
+    texts["reference_numbers"] = reference_numbers(claim)
     for n, attachment in enumerate(claim.get("attachments", []), start=1):
         texts[f"attachment {n}"] = attachment.get("summary", "")
     return {name: clean(text) for name, text in texts.items() if text}

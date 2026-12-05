@@ -40,7 +40,7 @@ class Knowledge:
     reads: list[Read] = field(default_factory=list)  # in the order they were read
 
     def read(self, paths: list[str]) -> str:
-        """The tool's reply: each requested file's text, or why it could not be read."""
+        """The tool's reply: each requested file's numbered lines, or why it could not be read."""
         if len(paths) > MAX_FILES_PER_CALL:
             return f"ERROR: read at most {MAX_FILES_PER_CALL} files per call."
         return "\n\n".join(self._read_one(path) for path in paths)
@@ -59,7 +59,23 @@ class Knowledge:
                 return f"=== {path} ===\nERROR: no such file in this PDS."
             self.files[path] = obj["Body"].read().decode("utf-8")
             self.reads.append(Read(path=path, etag=obj["ETag"].strip('"')))
-        return f"=== {path} ===\n{self.files[path]}"
+        return f"=== {path} ===\n{numbered(self.files[path])}"
+
+
+def numbered(text: str) -> str:
+    """Each line prefixed with its number, like "12| text", so the agent can cite lines by number."""
+    return "\n".join(f"{n}| {line}" for n, line in enumerate(text.splitlines(), start=1))
+
+
+def front_matter_lines(text: str) -> int:
+    """How many lines the front matter takes, counting both --- lines; 0 if there is none."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return 0
+    for n, line in enumerate(lines[1:], start=2):
+        if line.strip() == "---":
+            return n
+    return 0
 
 
 def inside_pds(requested: str) -> str:

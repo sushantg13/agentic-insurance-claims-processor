@@ -16,7 +16,7 @@ FORM_FIELDS = ("event_type", "date_time", "injuries", "emergency_services")
 
 _QUOTED = {
     "quote": {"type": "string", "description": "Exact words from the source that support this."},
-    "source": {"type": "string", "description": "narrative, incident_location, or attachment N."},
+    "source": {"type": "string", "description": "narrative, incident_location, reference_numbers, or attachment N."},
 }
 
 SCHEMA = {
@@ -66,11 +66,12 @@ def build_message(claim: dict, product: str, sources: dict[str, str]) -> str:
     form = [f"product: {product}"]
     form += [f"{name}: {_form_value(incident.get(name))}" for name in FORM_FIELDS]
     form.append(f"claimed_amount_aud: {_form_value(claim.get('claimed_amount_aud'))}")
-    form += [f"{name}: {value}" for name, value in claim.get("reference_numbers", {}).items()]
 
     text = [f"<narrative>{sources['narrative']}</narrative>"]
     if "incident_location" in sources:
         text.append(f"<incident_location>{sources['incident_location']}</incident_location>")
+    if "reference_numbers" in sources:
+        text.append(f"<reference_numbers>{sources['reference_numbers']}</reference_numbers>")
     for n, attachment in enumerate(claim.get("attachments", []), start=1):
         summary = sources.get(f"attachment {n}")
         if summary:
@@ -91,8 +92,13 @@ def ask_claude(client: Any, model: str, message: str) -> dict:
     )
     if response.stop_reason != "end_turn":
         raise NoFactSheet(f"stop_reason {response.stop_reason}")
-    text_block = next(b for b in response.content if b.type == "text")
-    return json.loads(text_block.text)
+    text = next((b.text for b in response.content if b.type == "text"), None)
+    if text is None:
+        raise NoFactSheet("no text in the reply")
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as err:
+        raise NoFactSheet(f"the reply is not JSON ({err})") from None
 
 
 def _form_value(value: Any) -> str:

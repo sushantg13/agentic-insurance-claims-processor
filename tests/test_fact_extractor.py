@@ -55,6 +55,7 @@ def test_sources_are_cleaned_and_named_as_the_model_cites_them():
     assert sources(claim) == {
         "narrative": "The rear door was forced.",
         "incident_location": "Insured home, Adelaide SA",
+        "reference_numbers": "police_event_number: SAPOL-2026-018842",
         "attachment 1": "Forced rear door lock and damaged frame.",
         "attachment 2": "Itemised list of stolen items.",
     }
@@ -90,7 +91,7 @@ def test_form_fields_go_outside_the_wrapper_and_claimant_text_inside():
     assert "product: home" in form
     assert "event_type: theft" in form
     assert "claimed_amount_aud: 4300" in form
-    assert "police_event_number: SAPOL-2026-018842" in form
+    assert "<reference_numbers>police_event_number: SAPOL-2026-018842</reference_numbers>" in text
     assert "<narrative>We came home to find the rear door forced." in text
     assert '<attachment number="2" type="other">Itemised list of stolen items.</attachment>' in text
     assert message.endswith("</claim_text>")
@@ -128,6 +129,23 @@ def test_no_fact_sheet_from_the_model_is_raised(stop_reason):
 
     with pytest.raises(NoFactSheet):
         ask_claude(client, "au.anthropic.claude-sonnet-5", "the message")
+
+
+@pytest.mark.parametrize("content", [[], [SimpleNamespace(type="text", text="not json")]])
+def test_a_reply_without_a_json_sheet_is_no_fact_sheet(content):
+    """Raised as NoFactSheet so the claim goes to NEEDS_REVIEW instead of being retried."""
+    client, _ = fake_client()
+    client.messages.create = lambda **kwargs: SimpleNamespace(stop_reason="end_turn", content=content)
+
+    with pytest.raises(NoFactSheet):
+        ask_claude(client, "au.anthropic.claude-sonnet-5", "the message")
+
+
+def test_a_reference_number_can_be_quoted():
+    fact = {"fact": "Police gave event number SAPOL-2026-018842.", "quote": "SAPOL-2026-018842"}
+    fact["source"] = "reference_numbers"
+
+    assert check_quotes([fact], sources(make_claim())) == ([fact], [])
 
 
 # --- Against a screened claim ---
