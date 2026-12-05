@@ -8,11 +8,11 @@ from __future__ import annotations
 
 import re
 
-from shared.text import WRAPPER_TAG, is_hidden
+from shared.text import WRAPPER_TAG, is_hidden, reference_numbers
 
 # Tags the claim text is wrapped in when it is sent to a model. Text that holds
 # one could close the wrapper early and pose as instructions.
-WRAPPER_TAGS = (WRAPPER_TAG, "claim_form", "narrative", "incident_location", "attachment")
+WRAPPER_TAGS = (WRAPPER_TAG, "claim_form", "narrative", "incident_location", "reference_numbers", "attachment")
 
 # Long unbroken runs of base64 or hex: a way to hide instructions as "data".
 ENCODED_BLOB = re.compile(r"[A-Za-z0-9+/=]{40,}")
@@ -22,7 +22,7 @@ TAG_BREAKOUT = re.compile(rf"</?\s*({'|'.join(WRAPPER_TAGS)})\b", re.IGNORECASE)
 
 def free_text(claim: dict) -> str:
     """Every field a claimant writes in their own words, joined into one text."""
-    parts = [claim["narrative"], claim["incident"].get("location", "")]
+    parts = [claim["narrative"], claim["incident"].get("location", ""), reference_numbers(claim)]
     parts += [a.get("summary", "") for a in claim.get("attachments", [])]
     return "\n".join(p for p in parts if p)
 

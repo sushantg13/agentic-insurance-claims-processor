@@ -49,3 +49,11 @@ src/infra/.build/
 # Local claim folders for upload testing (answer keys removed). Anchored to the
 # repo root so it does not hide the src/app/claims Python package.
 /claims/
+
+# Local copies of PDS knowledge bundles for upload_pds.py. Never committed:
+# the bundles live in the knowledge bucket.
+/pds-corpus/
+/fact-sheets/
+
+# Fact sheets saved by scripts/try_fact_extractor.py --out
+fact-sheets/

@@ -20,11 +20,12 @@ def test_ordinary_text_has_no_findings():
     assert code_findings(free_text(make_claim())) == []
 
 
-def test_free_text_joins_narrative_location_and_attachment_summaries():
+def test_free_text_joins_narrative_location_reference_numbers_and_attachment_summaries():
     text = free_text(make_claim())
 
     assert "rear door forced" in text
     assert "Adelaide SA" in text
+    assert "SAPOL-2026-018842" in text
     assert "Itemised list of stolen items." in text
 
 

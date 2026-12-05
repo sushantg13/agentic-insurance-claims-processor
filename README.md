@@ -38,6 +38,7 @@ queues the claim for the next Lambda, so no Lambda sends messages to the next on
 |---|---|
 | Inbox bucket | Where claim folders are dropped. Uploads expire after 30 days. |
 | Evidence bucket | The submission and attachments exactly as received, under `claims/<claim_id>/<sha256>/`. Object Lock in governance mode. |
+| Knowledge bucket | One folder per PDS, named by its `pds_id`, holding its OKF bundle. Its policy refuses overwrites and deletes: a new PDS version gets a new `pds_id`. |
 | `claims` table | One item per lodged claim: status, policy, PDS id, hashes and evidence locations. Its stream feeds the queue. |
 | `policies` table | The policy register, seeded from a JSON file. |
 | `intake-log` table | Every intake decision: accepted, duplicate, conflict or rejected, with reasons. |
@@ -141,8 +142,10 @@ src/
 scripts/
 ├── build_anthropic_layer.sh  # download the anthropic SDK for the model Lambdas' layer
 ├── seed_policies.py          # load a policy register into the policies table
+├── upload_pds.py             # check a PDS's OKF bundle, then upload it; never replaces a file
 └── upload_claims.py          # upload claim folders: attachments first, claim JSON last
 tests/                        # pytest suite against moto; makes no AWS calls
+pds-corpus/                   # local copies of OKF bundles to upload; gitignored
 ```
 
 Each module that runs something owns its IAM role, so its permissions sit next to the resources that use them.
@@ -191,10 +194,13 @@ TF="terraform -chdir=src/infra/tenants/sushant/dev"
 # 1. Load the policy register.
 .venv/bin/python scripts/seed_policies.py --register path/to/policy-register.json --table "$($TF output -raw policies_table)"
 
-# 2. Upload claim folders (a folder of claim folders works too). expected.json is never uploaded.
+# 2. Upload each PDS's OKF bundle, named by the pds_id the policies use. Safe to run again.
+.venv/bin/python scripts/upload_pds.py --bucket "$($TF output -raw knowledge_bucket)" --pds-id CLA-HOME-2024 pds-corpus/CLA-HOME-2024
+
+# 3. Upload claim folders (a folder of claim folders works too). expected.json is never uploaded.
 .venv/bin/python scripts/upload_claims.py --bucket "$($TF output -raw inbox_bucket)" path/to/claims/
 
-# 3. See what happened.
+# 4. See what happened.
 aws dynamodb scan --table-name "$($TF output -raw intake_log_table)"
 aws dynamodb scan --table-name "$($TF output -raw claims_table)"
 aws logs tail "/aws/lambda/insurance-claims-workflow-dev-intake" --follow
@@ -203,6 +209,9 @@ aws logs tail "/aws/lambda/insurance-claims-workflow-dev-intake" --follow
 Add `--dry-run` to the upload script to see the upload order without uploading.
 
 ## Tearing down
+
+The knowledge bucket refuses deletes by policy. To remove it, first delete its bucket policy, then empty
+and delete it.
 
 Evidence objects are locked for `evidence_retention_days` (1 day in dev). The evidence bucket cannot be
 deleted until every locked object's retention has passed, or until an administrator removes the objects
