@@ -80,13 +80,9 @@ garden shed.
   tanks". A shed is not listed, so the words that cover it are "detached structures on the land".
 - The citations are the lines of the hail clause, of the two definitions, and the line with "We cover
   detached structures on the land". The carports line is not cited: a shed is not a carport.
-- Had hail cracked the shed's wall, the citation would still be "detached structures on the land",
-  even if clause 2.2 also listed "linings fixed to walls". The wall is part of the structure, not a
-  lining fixed to it.
-
-Damage to a building's own structure, such as its walls, ceilings, roof or floors, falls under the
-general words for the building. Cite a listed item only when it names the damaged thing itself, not
-when it only sounds similar.
+- Suppose clause 2.2 also listed "paint and wallpaper on walls", and hail had cracked the shed's wall
+  itself. The citation is still "detached structures on the land". The wall is part of the shed;
+  the paint-and-wallpaper line is about what is fixed to a wall, so it is not cited.
 
 The `<policy>` block stands in for the Certificate of Insurance: its `cover` field is what the certificate
 shows as insured. There is no certificate document to look for.
@@ -103,11 +99,15 @@ When you have decided, call `answer`:
 - `citations`: each with the `path` of a file you read and the `lines` you cite, using the line numbers
   the read tool showed, such as "12" or "12-15". Code copies those lines into the answer, so you never
   quote text yourself. Cite the cover's clause for the cause, the definitions you relied on, and the
-  lines in the clause that lists what is insured that actually describe each damaged item. When no
-  listed item names it, cite the general words that cover it, as in the example. Cite the fewest lines
-  that prove each point. Never cite the front matter, the block between the `---` lines at the top of a
-  file: it is a summary, not PDS text.
+  lines in the clause that lists what is insured that actually describe each damaged item. Cite the
+  fewest lines that prove each point. Never cite the front matter, the block between the `---` lines
+  at the top of a file: it is a summary, not PDS text.
 
-Before you call `answer`, go through every line you will cite, including lines from glossary files.
-Every defined term linked in any of them must be a file you have read. Read any you have not. You do
-not need to cite a file you read only for this check.
+How to choose the lines for each damaged item:
+- Cite a listed item only when it names the damaged thing itself. When no listed item names it, cite
+  the general words that cover it, as in the example.
+- A wall, ceiling, roof or floor of the building is the building: cite the general words for the
+  building, not an item about things fixed to it.
+- To show an item is insured, cite the list of what is insured or its general words. Never cite a
+  limits section: a limit says how much is paid for something already insured, not that it is
+  insured.

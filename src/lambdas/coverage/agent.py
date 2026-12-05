@@ -157,7 +157,7 @@ def find_cover(client: Any, model: str, knowledge: Knowledge, facts: list[str], 
                 cited, problems = check_citations(call.input, knowledge)
                 steps.append(Step(turn, reasoning, "answer", problems or "citations hold"))
                 if not problems:
-                    warnings = cause_chain.self_links(chain) + unread_terms(cited, knowledge)
+                    warnings = cause_chain.self_links(chain) + unread_terms(call.input["clause"], cited, knowledge)
                     return Result(answer=call.input, steps=steps, citations=cited, warnings=warnings, chain=chain)
                 if citation_retry_used:
                     raise NoAnswer("citations failed twice: " + "; ".join(problems))

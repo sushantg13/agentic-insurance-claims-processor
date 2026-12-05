@@ -5,8 +5,11 @@ from __future__ import annotations
 import io
 from types import SimpleNamespace
 
+import pytest
+
 from coverage.agent import CHAIN_FIRST, find_cover
 from coverage.chain import check_chain, self_links
+from coverage.citations import check_citations, cite, unread_terms
 from coverage.knowledge import Knowledge
 
 FACTS = ["A heater set the curtains alight.", "The curtains burnt."]
@@ -130,7 +133,8 @@ def test_chain_checks():
     assert check_chain(no_facts, 2) == ["other_causes 1: give the facts it rests on"]
 
     unlinked = {**CHAIN, "links": [CHAIN["links"][0], {"says": "The curtains burnt", "fact_ids": ["F2"]}]}
-    assert check_chain(unlinked, 2) == ['links 2: linked_by must be a fact that says the step before caused it, or "inferred"']
+    message = 'links 2: linked_by must be a fact that says the step before caused it, or "inferred"'
+    assert check_chain(unlinked, 2) == [message]
 
     inferred = {**CHAIN, "links": [CHAIN["links"][0], {**CHAIN["links"][1], "linked_by": "inferred"}]}
     assert check_chain(inferred, 2) == []
@@ -153,3 +157,52 @@ def test_self_link_warning_reaches_the_result():
     result, _ = run(client)
 
     assert result.warnings == ["chain link 2 is linked by its own fact F2; check F2 says what caused it"]
+
+
+def test_only_terms_linked_from_the_cover_clause_are_warned_about():
+    knowledge = Knowledge(s3=FakeS3(), bucket="bucket", pds_id="PDS-1")
+    knowledge.files = {
+        "covers/fire.md": "### 1 Fire\n\n#### 1.1 What we provide\nWe cover [Fire](../glossary/fire.md).",
+        "property/home.md": "### 2 Home\nWe cover your [Home](../glossary/home.md).",
+    }
+    cited = [cite({"path": "covers/fire.md", "lines": "4"}, knowledge)]
+    cited.append(cite({"path": "property/home.md", "lines": "2"}, knowledge))
+
+    assert unread_terms("1", cited, knowledge) == ["citation 1 links to glossary/fire.md, which was not read"]
+    assert unread_terms("none", cited, knowledge) == []
+
+
+@pytest.mark.parametrize(
+    "chain, problem",
+    [
+        ({**CHAIN, "items": '[{"item": "curtains"}]'}, "items must be a list of objects"),
+        ({**CHAIN, "other_causes": ["an old heater fault"]}, "other_causes 1 must be an object"),
+        ({**CHAIN, "items": [{"item": "curtains", "fact_ids": "F2"}]}, "items 1: fact_ids must be a list"),
+    ],
+)
+def test_a_chain_in_the_wrong_shape_is_sent_back_not_crashed_on(chain, problem):
+    problems = check_chain(chain, fact_count=2)
+
+    assert len(problems) == 1 and problems[0].startswith(problem)
+
+
+def test_odd_values_inside_a_chain_are_problems_not_crashes():
+    links = [{"says": "fire", "fact_ids": [1]}, {"says": "burnt", "fact_ids": ["F2"], "linked_by": ["F1"]}]
+    odd = {**CHAIN, "links": links}
+
+    assert check_chain(odd, fact_count=2) == [
+        "links 1: 1 is not a fact; the facts are F1-F2",
+        'links 2: linked_by must be a fact that says the step before caused it, or "inferred"',
+    ]
+
+
+def test_a_citation_sent_as_text_is_a_problem():
+    knowledge = Knowledge(s3=FakeS3(), bucket="bucket", pds_id="PDS-1")
+
+    assert check_citations({**ANSWER, "citations": ["covers/fire.md lines 2"]}, knowledge) == (
+        [],
+        ["citation 1 must be an object with a path and lines"],
+    )
+    assert check_citations({**ANSWER, "citations": "covers/fire.md"}, knowledge)[1] == [
+        "citations must be a list of objects, each with a path and lines"
+    ]

@@ -67,25 +67,52 @@ TOOL = {
 }
 
 
+PARTS = ("links", "other_causes", "items")
+
+
 def check_chain(chain: dict, fact_count: int) -> list[str]:
     """Every problem with the chain. No problems means it is recorded."""
+    shape = check_shape(chain)
+    if shape:
+        return shape
     known = {f"F{n}" for n in range(1, fact_count + 1)}
     links = chain.get("links", [])
     problems = [] if links else ["give at least one link, starting with the first cause"]
 
-    for part in ("links", "other_causes", "items"):
+    for part in PARTS:
         for n, entry in enumerate(chain.get(part, []), start=1):
             ids = entry.get("fact_ids", [])
             if not ids:
                 problems.append(f"{part} {n}: give the facts it rests on")
-            unknown = [i for i in ids if i not in known]
+            unknown = [i for i in ids if not (isinstance(i, str) and i in known)]
             if unknown:
-                problems.append(f"{part} {n}: {', '.join(unknown)} is not a fact; the facts are F1-F{fact_count}")
+                listed = ", ".join(map(str, unknown))
+                problems.append(f"{part} {n}: {listed} is not a fact; the facts are F1-F{fact_count}")
 
     for n, link in enumerate(links[1:], start=2):
         linked_by = link.get("linked_by")
-        if linked_by != INFERRED and linked_by not in known:
+        if linked_by != INFERRED and not (isinstance(linked_by, str) and linked_by in known):
             problems.append(f'links {n}: linked_by must be a fact that says the step before caused it, or "{INFERRED}"')
+    return problems
+
+
+def check_shape(chain: dict) -> list[str]:
+    """Problems with the chain's shape, such as an entry sent as text instead of an object.
+
+    The model sometimes sends a list as one string, or an entry as plain text. These are sent
+    back to be fixed rather than crashing the checks that follow.
+    """
+    problems = []
+    for part in PARTS:
+        entries = chain.get(part, [])
+        if not isinstance(entries, list):
+            problems.append(f"{part} must be a list of objects, not {type(entries).__name__}")
+            continue
+        for n, entry in enumerate(entries, start=1):
+            if not isinstance(entry, dict):
+                problems.append(f"{part} {n} must be an object with its fields, not {type(entry).__name__}")
+            elif not isinstance(entry.get("fact_ids", []), list):
+                problems.append(f'{part} {n}: fact_ids must be a list, such as ["F1", "F2"]')
     return problems
 
 

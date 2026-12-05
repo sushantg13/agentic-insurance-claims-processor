@@ -4,8 +4,9 @@ The agent never writes a quote itself, so a citation cannot misquote the PDS. Th
 only makes sure each citation points at real PDS text: a file that was read, a range of
 lines inside it, and not the front matter (a generated summary, not PDS wording).
 
-Defined terms linked from cited lines but never read are only warned about: an answer still
-stands without them, but the trace shows the gap.
+Defined terms linked from the cover's own cited lines but never read are only warned about:
+an answer still stands without them, but the trace shows the gap. Terms linked from other
+lines, such as the certificate or the policy, are left out: they rarely change the answer.
 """
 
 from __future__ import annotations
@@ -46,11 +47,16 @@ def plain(text: str) -> str:
 def check_citations(answer: dict, knowledge: Knowledge) -> tuple[list[Cited], list[str]]:
     """The cited text for each citation, and every problem. No problems means they all hold."""
     citations = answer.get("citations", [])
+    if not isinstance(citations, list):
+        return [], ["citations must be a list of objects, each with a path and lines"]
     if answer.get("clause", "none") != "none" and not citations:
         return [], ["a cover was chosen but nothing was cited"]
 
     cited, problems = [], []
     for n, citation in enumerate(citations, start=1):
+        if not isinstance(citation, dict):
+            problems.append(f"citation {n} must be an object with a path and lines")
+            continue
         try:
             cited.append(cite(citation, knowledge))
         except BadCitation as err:
@@ -87,13 +93,22 @@ def cite(citation: dict, knowledge: Knowledge) -> Cited:
     return Cited(path=path, lines=citation["lines"], text=text)
 
 
-def unread_terms(cited: list[Cited], knowledge: Knowledge) -> list[str]:
-    """A warning for each file the cited lines link to that the agent never read."""
+def unread_terms(clause: str, cited: list[Cited], knowledge: Knowledge) -> list[str]:
+    """A warning for each file the cover's own cited lines link to that the agent never read."""
+    cover = cover_file(clause, knowledge)
     warnings = []
     for n, citation in enumerate(cited, start=1):
+        if citation.path != cover:
+            continue
         for linked in unread_links(citation.path, citation.text, knowledge):
             warnings.append(f"citation {n} links to {linked}, which was not read")
     return warnings
+
+
+def cover_file(clause: str, knowledge: Knowledge) -> str | None:
+    """The file read whose heading is the clause, such as "### 4.6 Storm and Rainwater Runoff"."""
+    heading = re.compile(rf"^#+\s+{re.escape(clause)}\s", re.MULTILINE)
+    return next((path for path, text in knowledge.files.items() if heading.search(text)), None)
 
 
 def unread_links(path: str, text: str, knowledge: Knowledge) -> list[str]:

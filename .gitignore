@@ -54,3 +54,6 @@ src/infra/.build/
 # the bundles live in the knowledge bucket.
 /pds-corpus/
 /fact-sheets/
+
+# Fact sheets saved by scripts/try_fact_extractor.py --out
+fact-sheets/
