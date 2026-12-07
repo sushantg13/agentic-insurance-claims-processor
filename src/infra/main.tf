@@ -273,6 +273,7 @@ module "exclusions_lambda" {
   prefix               = local.prefix
   package              = local.packages["exclusions"]
   jev_secret_arn       = data.aws_secretsmanager_secret.jev.arn
+  jev_secret_field     = var.jev_secret_field
   timeout_seconds      = var.exclusions_timeout_seconds
   log_retention_days   = var.log_retention_days
   max_concurrency      = var.exclusions_max_concurrency

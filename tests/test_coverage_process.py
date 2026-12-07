@@ -191,3 +191,19 @@ def test_the_handler_returns_a_failed_message_to_the_queue(extracted, monkeypatc
     event = {"Records": [{"messageId": "m1", "body": json.dumps({"claim_id": CLAIM_ID})}]}
 
     assert handler.handler(event, None) == {"batchItemFailures": [{"itemIdentifier": "m1"}]}
+
+
+def test_the_time_recorded_is_when_the_agent_finished(extracted):
+    finished = datetime(2026, 12, 8, 1, 5, 0, tzinfo=timezone.utc)
+    clock = [AT]
+
+    def find_cover(*args):
+        clock[0] = finished  # the agent takes a while
+        return result()
+
+    coverage_deps = deps(extracted, find_cover)
+    coverage_deps.now = lambda: clock[0]
+    assess_coverage(CLAIM_ID, coverage_deps)
+
+    stored = item(extracted)
+    assert stored["coverage"]["assessed_at"] == stored["updated_at"] == finished.isoformat()

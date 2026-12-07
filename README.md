@@ -220,8 +220,9 @@ python3 -m venv .venv
 
 Before the first apply, store the gateway's details in Secrets Manager as
 `insurance-claims-workflow-dev/anthropic-gateway`, a JSON secret with two keys, `api_key` and
-`base_url`. Store TypeSafe's key for Jev as `typesafe-jev`, a JSON secret with one key, `api_key`
-(another name can be set with the `jev_secret_name` variable). Then build the SDK layer:
+`base_url`. Store TypeSafe's key for Jev as `typesafe-jev`, a JSON secret with one key,
+`insurance-claims-workflow-dev/typesafe-jev` (set others with the `jev_secret_name` and
+`jev_secret_field` variables). Then build the SDK layer:
 
 ```bash
 scripts/build_anthropic_layer.sh

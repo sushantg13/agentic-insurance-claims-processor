@@ -29,7 +29,7 @@ def ask_jev(api_key: str, body: dict) -> dict:
 
 
 def jev_client() -> Callable[[dict], dict]:
-    # The secret holds {"api_key": ...}.
+    # The secret is JSON; the key is the value of its JEV_SECRET_FIELD field.
     secret = boto3.client("secretsmanager").get_secret_value(SecretId=os.environ["JEV_SECRET_ARN"])
-    api_key = json.loads(secret["SecretString"])["api_key"]
+    api_key = json.loads(secret["SecretString"])[os.environ["JEV_SECRET_FIELD"]]
     return lambda body: ask_jev(api_key, body)

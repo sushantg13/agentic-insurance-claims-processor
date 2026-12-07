@@ -109,9 +109,15 @@ variable "exclusions_max_concurrency" {
 }
 
 variable "jev_secret_name" {
-  description = "Secrets Manager secret holding TypeSafe's api_key as JSON, created by hand before applying."
+  description = "Secrets Manager secret holding TypeSafe's key as JSON, created by hand before applying."
   type        = string
   default     = "typesafe-jev"
+}
+
+variable "jev_secret_field" {
+  description = "The field of that secret's JSON that holds the key."
+  type        = string
+  default     = "insurance-claims-workflow-dev/typesafe-jev"
 }
 
 variable "anthropic_model_id" {

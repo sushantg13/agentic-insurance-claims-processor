@@ -23,8 +23,9 @@ resource "aws_lambda_function" "this" {
       CLAIMS_TABLE     = var.claims_table.name
       EVIDENCE_BUCKET  = var.evidence_bucket.id
       KNOWLEDGE_BUCKET = var.knowledge_bucket.id
-      # Only the secret's ARN: the key is fetched at run time.
-      JEV_SECRET_ARN = var.jev_secret_arn
+      # Only the secret's ARN and the field holding the key: the key is fetched at run time.
+      JEV_SECRET_ARN   = var.jev_secret_arn
+      JEV_SECRET_FIELD = var.jev_secret_field
     }
   }
 

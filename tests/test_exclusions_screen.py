@@ -111,9 +111,10 @@ def test_the_client_sends_the_body_with_the_key_from_the_secret(monkeypatch):
     monkeypatch.setattr(jev.urllib.request, "urlopen", fake_urlopen)
     with mock_aws():
         arn = boto3.client("secretsmanager", region_name=REGION).create_secret(
-            Name="jev", SecretString=json.dumps({"api_key": "test-key"})
+            Name="jev", SecretString=json.dumps({"app/typesafe-jev": "test-key"})
         )["ARN"]
         monkeypatch.setenv("JEV_SECRET_ARN", arn)
+        monkeypatch.setenv("JEV_SECRET_FIELD", "app/typesafe-jev")
         monkeypatch.setenv("AWS_DEFAULT_REGION", REGION)
         ask = jev.jev_client()
 

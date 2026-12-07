@@ -69,7 +69,6 @@ def assess_coverage(claim_id: str, deps: CoverageDeps) -> RunOutcome:
     facts = [entry["fact"] for entry in item["facts"]["facts"]]
     policy = {name: item["precheck"]["policy_as_seen"][name] for name in POLICY_FIELDS}
     knowledge = Knowledge(s3=deps.s3, bucket=deps.knowledge_bucket, pds_id=policy["pds_id"])
-    assessed_at = deps.now()
     try:
         result = deps.find_cover(knowledge, facts, policy)
         status, record = _summary(result)
@@ -77,6 +76,8 @@ def assess_coverage(claim_id: str, deps: CoverageDeps) -> RunOutcome:
     except NoAnswer as err:
         status, record = STATUS_NEEDS_REVIEW, {"review_reason": f"coverage gave no answer ({err})"}
         trace = {"error": str(err)}
+    # Taken once the agent has finished, so the claim's updated_at is when coverage was decided.
+    assessed_at = deps.now()
     trace["files_read"] = [asdict(read) for read in knowledge.reads]
     record["pds_id"] = policy["pds_id"]
     record["assessed_at"] = assessed_at.isoformat()

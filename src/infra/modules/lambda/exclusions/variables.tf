@@ -9,7 +9,12 @@ variable "package" {
 }
 
 variable "jev_secret_arn" {
-  description = "Secrets Manager secret holding TypeSafe's api_key as JSON."
+  description = "Secrets Manager secret holding TypeSafe's key as JSON."
+  type        = string
+}
+
+variable "jev_secret_field" {
+  description = "The field of the secret's JSON that holds the key."
   type        = string
 }
 
