@@ -10,7 +10,7 @@ locals {
   # Each Lambda ships only its own folder in src/lambdas, plus the shared folder.
   # Markdown files are included because the fact extractor's prompt is one.
   lambdas_dir = "${path.module}/../lambdas"
-  lambdas     = ["intake", "precheck", "screen", "fact_extractor", "worker"]
+  lambdas     = ["intake", "precheck", "screen", "fact_extractor", "coverage", "exclusions", "worker"]
 
   packages = {
     for name in local.lambdas : name => {
@@ -58,6 +58,11 @@ data "aws_secretsmanager_secret" "anthropic" {
   name = "${local.prefix}/anthropic-gateway"
 }
 
+# TypeSafe's key for Jev, put in Secrets Manager by hand in the same way.
+data "aws_secretsmanager_secret" "jev" {
+  name = var.jev_secret_name
+}
+
 module "s3" {
   source = "./modules/s3"
 
@@ -82,6 +87,8 @@ module "sqs" {
   precheck_visibility_timeout_seconds       = var.precheck_timeout_seconds * 6
   screen_visibility_timeout_seconds         = var.screen_timeout_seconds * 6
   fact_extractor_visibility_timeout_seconds = var.fact_extractor_timeout_seconds * 6
+  coverage_visibility_timeout_seconds       = var.coverage_timeout_seconds * 6
+  exclusions_visibility_timeout_seconds     = var.exclusions_timeout_seconds * 6
   assessment_visibility_timeout_seconds     = var.worker_timeout_seconds * 6
   max_receive_count                         = var.max_receive_count
 }
@@ -107,7 +114,9 @@ module "intake_lambda" {
 #   RECEIVED (new item)   -> precheck queue   -> precheck Lambda
 #   PRECHECKED (update)   -> screen queue     -> screen Lambda
 #   SCREENED (update)     -> fact extractor queue -> fact extractor Lambda
-#   EXTRACTED (update)    -> assessment queue -> worker Lambda
+#   EXTRACTED (update)    -> coverage queue   -> coverage Lambda
+#   COVERED (update)      -> exclusions queue -> exclusions Lambda
+#   EXCLUSIONS_SCREENED (update) -> assessment queue -> worker Lambda
 module "precheck_pipe" {
   source = "./modules/eventbridge_pipe"
 
@@ -208,16 +217,81 @@ module "fact_extractor_lambda" {
 }
 
 # Same reasoning again, one status later.
+module "coverage_pipe" {
+  source = "./modules/eventbridge_pipe"
+
+  prefix      = local.prefix
+  account_id  = local.account_id
+  name        = "claims-to-coverage"
+  description = "Claims with a fact sheet to the coverage queue"
+  filter_pattern = {
+    eventName = ["MODIFY"]
+    dynamodb  = { NewImage = { status = { S = ["EXTRACTED"] } } }
+  }
+  claims_stream_arn     = module.dynamodb.claims_table.stream_arn
+  target_queue_arn      = module.sqs.coverage.arn
+  dead_letter_queue_arn = module.sqs.pipe_dlq.arn
+}
+
+module "coverage_lambda" {
+  source = "./modules/lambda/coverage"
+
+  prefix               = local.prefix
+  package              = local.packages["coverage"]
+  anthropic_layer_arn  = aws_lambda_layer_version.anthropic.arn
+  anthropic_secret_arn = data.aws_secretsmanager_secret.anthropic.arn
+  anthropic_model_id   = var.anthropic_model_id
+  timeout_seconds      = var.coverage_timeout_seconds
+  log_retention_days   = var.log_retention_days
+  max_concurrency      = var.coverage_max_concurrency
+  evidence_bucket      = module.s3.evidence_bucket
+  knowledge_bucket     = module.s3.knowledge_bucket
+  claims_table         = module.dynamodb.claims_table
+  coverage_queue_arn   = module.sqs.coverage.arn
+}
+
+# NO_COVER and NEEDS_REVIEW claims never match; they wait for the decision stage or a person.
+module "exclusions_pipe" {
+  source = "./modules/eventbridge_pipe"
+
+  prefix      = local.prefix
+  account_id  = local.account_id
+  name        = "claims-to-exclusions"
+  description = "Covered claims to the exclusions queue"
+  filter_pattern = {
+    eventName = ["MODIFY"]
+    dynamodb  = { NewImage = { status = { S = ["COVERED"] } } }
+  }
+  claims_stream_arn     = module.dynamodb.claims_table.stream_arn
+  target_queue_arn      = module.sqs.exclusions.arn
+  dead_letter_queue_arn = module.sqs.pipe_dlq.arn
+}
+
+module "exclusions_lambda" {
+  source = "./modules/lambda/exclusions"
+
+  prefix               = local.prefix
+  package              = local.packages["exclusions"]
+  jev_secret_arn       = data.aws_secretsmanager_secret.jev.arn
+  timeout_seconds      = var.exclusions_timeout_seconds
+  log_retention_days   = var.log_retention_days
+  max_concurrency      = var.exclusions_max_concurrency
+  evidence_bucket      = module.s3.evidence_bucket
+  knowledge_bucket     = module.s3.knowledge_bucket
+  claims_table         = module.dynamodb.claims_table
+  exclusions_queue_arn = module.sqs.exclusions.arn
+}
+
 module "assessment_pipe" {
   source = "./modules/eventbridge_pipe"
 
   prefix      = local.prefix
   account_id  = local.account_id
   name        = "claims-to-assessment"
-  description = "Claims with a fact sheet to the assessment queue"
+  description = "Claims with exclusions screened to the assessment queue"
   filter_pattern = {
     eventName = ["MODIFY"]
-    dynamodb  = { NewImage = { status = { S = ["EXTRACTED"] } } }
+    dynamodb  = { NewImage = { status = { S = ["EXCLUSIONS_SCREENED"] } } }
   }
   claims_stream_arn     = module.dynamodb.claims_table.stream_arn
   target_queue_arn      = module.sqs.assessment.arn

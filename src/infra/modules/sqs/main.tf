@@ -55,7 +55,45 @@ resource "aws_sqs_queue" "fact_extractor_dlq" {
   sqs_managed_sse_enabled   = true
 }
 
-# Claims with a fact sheet, waiting for assessment. Messages carry only the claim id.
+# Claims with a fact sheet, waiting for the coverage agent. Messages carry only the claim id.
+resource "aws_sqs_queue" "coverage" {
+  name                       = "${var.prefix}-coverage"
+  visibility_timeout_seconds = var.coverage_visibility_timeout_seconds
+  message_retention_seconds  = 345600
+  sqs_managed_sse_enabled    = true
+
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.coverage_dlq.arn
+    maxReceiveCount     = var.max_receive_count
+  })
+}
+
+resource "aws_sqs_queue" "coverage_dlq" {
+  name                      = "${var.prefix}-coverage-dlq"
+  message_retention_seconds = 1209600
+  sqs_managed_sse_enabled   = true
+}
+
+# Covered claims, waiting for the exclusion screen. Messages carry only the claim id.
+resource "aws_sqs_queue" "exclusions" {
+  name                       = "${var.prefix}-exclusions"
+  visibility_timeout_seconds = var.exclusions_visibility_timeout_seconds
+  message_retention_seconds  = 345600
+  sqs_managed_sse_enabled    = true
+
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.exclusions_dlq.arn
+    maxReceiveCount     = var.max_receive_count
+  })
+}
+
+resource "aws_sqs_queue" "exclusions_dlq" {
+  name                      = "${var.prefix}-exclusions-dlq"
+  message_retention_seconds = 1209600
+  sqs_managed_sse_enabled   = true
+}
+
+# Claims whose exclusions are screened, waiting for the rest of the assessment. Messages carry only the claim id.
 resource "aws_sqs_queue" "assessment" {
   name                       = "${var.prefix}-assessment"
   visibility_timeout_seconds = var.assessment_visibility_timeout_seconds

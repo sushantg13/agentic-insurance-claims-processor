@@ -22,6 +22,22 @@ output "fact_extractor_dlq" {
   value = { arn = aws_sqs_queue.fact_extractor_dlq.arn, url = aws_sqs_queue.fact_extractor_dlq.url }
 }
 
+output "coverage" {
+  value = { arn = aws_sqs_queue.coverage.arn, url = aws_sqs_queue.coverage.url }
+}
+
+output "coverage_dlq" {
+  value = { arn = aws_sqs_queue.coverage_dlq.arn, url = aws_sqs_queue.coverage_dlq.url }
+}
+
+output "exclusions" {
+  value = { arn = aws_sqs_queue.exclusions.arn, url = aws_sqs_queue.exclusions.url }
+}
+
+output "exclusions_dlq" {
+  value = { arn = aws_sqs_queue.exclusions_dlq.arn, url = aws_sqs_queue.exclusions_dlq.url }
+}
+
 output "assessment" {
   value = { arn = aws_sqs_queue.assessment.arn, url = aws_sqs_queue.assessment.url }
 }
