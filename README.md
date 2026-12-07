@@ -38,7 +38,7 @@ queues the claim for the next Lambda, so no Lambda sends messages to the next on
 |---|---|
 | Inbox bucket | Where claim folders are dropped. Uploads expire after 30 days. |
 | Evidence bucket | The submission and attachments exactly as received, under `claims/<claim_id>/<sha256>/`. Object Lock in governance mode. |
-| Knowledge bucket | One folder per PDS, named by its `pds_id`, holding its OKF bundle. Its policy refuses overwrites and deletes: a new PDS version gets a new `pds_id`. |
+| Knowledge bucket | One folder per PDS, named by its `pds_id`, holding its OKF bundle and its exclusion catalogue (`derived/exclusions.json`). Its policy refuses overwrites and deletes: a new PDS version gets a new `pds_id`. |
 | `claims` table | One item per lodged claim: status, policy, PDS id, hashes and evidence locations. Its stream feeds the queue. |
 | `policies` table | The policy register, seeded from a JSON file. |
 | `intake-log` table | Every intake decision: accepted, duplicate, conflict or rejected, with reasons. |
@@ -142,7 +142,8 @@ src/
 scripts/
 ├── build_anthropic_layer.sh  # download the anthropic SDK for the model Lambdas' layer
 ├── seed_policies.py          # load a policy register into the policies table
-├── upload_pds.py             # check a PDS's OKF bundle, then upload it; never replaces a file
+├── upload_pds.py             # check a PDS's OKF bundle, then upload it with its catalogue; never replaces a file
+├── exclusion_catalogue.py    # every exclusion and waiting period in a bundle, copied by code
 └── upload_claims.py          # upload claim folders: attachments first, claim JSON last
 tests/                        # pytest suite against moto; makes no AWS calls
 pds-corpus/                   # local copies of OKF bundles to upload; gitignored
@@ -207,6 +208,20 @@ aws logs tail "/aws/lambda/insurance-claims-workflow-dev-intake" --follow
 ```
 
 Add `--dry-run` to the upload script to see the upload order without uploading.
+
+`upload_pds.py` also builds the PDS's exclusion catalogue and uploads it as `derived/exclusions.json`.
+Running it again on a PDS already in the bucket adds the catalogue and skips every other file. The
+catalogue is copied by code, so a PDS must be laid out as CLA-HOME-2024 is:
+
+- each Insured Event file has frontmatter `type: "Insured Event"` and `x-claurich-clause`, with its
+  exclusions under a `####` heading containing "Exclusion" and its waiting period under one containing
+  "Waiting Period";
+- each General Exclusion is its own file, with `type: "General Exclusion"`;
+- defined terms are files with `type: "Defined Term"`, linked from the wording.
+
+A cover with no exclusions heading is printed and listed under `covers_without_exclusions`. Some covers
+have none (4.5 Earthquake); for a PDS laid out differently, the list shows which covers to check. An
+LLM fallback for such a PDS is not built.
 
 ## Tearing down
 
