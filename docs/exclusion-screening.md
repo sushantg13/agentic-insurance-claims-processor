@@ -1,6 +1,7 @@
 # Exclusion screening with Jev
 
-Status: experiments done, approach chosen, not yet built into the pipeline. Written 2026-12-07.
+Status: built as the exclusions Lambda (`src/lambdas/exclusions/`); the exclusions agent that reads the
+flagged exclusions is not built yet. Written 2026-12-07.
 
 ## The problem
 

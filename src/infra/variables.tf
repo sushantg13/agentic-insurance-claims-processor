@@ -84,8 +84,44 @@ variable "fact_extractor_max_concurrency" {
   default     = 2
 }
 
+variable "coverage_timeout_seconds" {
+  description = "Timeout for the coverage Lambda, whose agent may take up to 20 model turns. Its queue's visibility timeout is six times this."
+  type        = number
+  default     = 900
+}
+
+variable "coverage_max_concurrency" {
+  description = "Most coverage Lambdas that SQS may run at once. Each makes many model calls, so keep it within the API rate limit. Minimum 2."
+  type        = number
+  default     = 2
+}
+
+variable "exclusions_timeout_seconds" {
+  description = "Timeout for the exclusions Lambda, which waits on one Jev call. Its queue's visibility timeout is six times this."
+  type        = number
+  default     = 120
+}
+
+variable "exclusions_max_concurrency" {
+  description = "Most exclusions Lambdas that SQS may run at once. Minimum 2."
+  type        = number
+  default     = 2
+}
+
+variable "jev_secret_name" {
+  description = "Secrets Manager secret holding TypeSafe's key as JSON, created by hand before applying."
+  type        = string
+  default     = "typesafe-jev"
+}
+
+variable "jev_secret_field" {
+  description = "The field of that secret's JSON that holds the key."
+  type        = string
+  default     = "insurance-claims-workflow-dev/typesafe-jev"
+}
+
 variable "anthropic_model_id" {
-  description = "Model the screen and fact extractor call, as the gateway names it."
+  description = "Model the screen, fact extractor and coverage agent call, as the gateway names it."
   type        = string
   default     = "au.anthropic.claude-sonnet-5"
 }

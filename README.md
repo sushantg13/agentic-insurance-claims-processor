@@ -2,10 +2,12 @@
 
 Agentic claim assessment for Claurich home and motor insurance, on AWS, provisioned with Terraform.
 
-This stage covers **claim intake** and the **precheck**. A claim dropped into S3 is checked, stored as
-write-once evidence and recorded in DynamoDB. The precheck then runs the eligibility checks that need no
-model and sets the always-route flags. The assessment worker is a placeholder that marks the claim as
-being assessed; the AI pipeline replaces it later.
+A claim dropped into S3 is checked, stored as write-once evidence and recorded in DynamoDB. The
+precheck runs the eligibility checks that need no model and sets the always-route flags. The injection
+screen and the fact extractor turn the claimant's text into a checked fact sheet. The coverage agent
+finds the cover in the PDS, and the exclusion screen scores which exclusions could apply. The
+exclusions agent and the decision are not built yet: the assessment worker is a placeholder that marks
+the claim as being assessed.
 
 ## How a claim flows
 
@@ -28,7 +30,15 @@ claims table stream ──Pipe (updates to SCREENED)──▶ fact extractor que
                                                                    │ Claude Sonnet 5: every fact, each with its exact quote
                                                                    │ code drops any fact whose quote is not in the text
                                                                    └─▶ claims table (EXTRACTED, FLAGGED or NEEDS_REVIEW)
-claims table stream ──Pipe (updates to EXTRACTED)──▶ assessment queue ──▶ worker Lambda (status ASSESSING)
+claims table stream ──Pipe (updates to EXTRACTED)──▶ coverage queue ──▶ coverage Lambda
+                                                                   │ Claude Sonnet 5: the cause chain, then the cover in the PDS, citing its lines
+                                                                   │ code checks every citation; the full working goes to the evidence bucket
+                                                                   └─▶ claims table (COVERED, NO_COVER or NEEDS_REVIEW)
+claims table stream ──Pipe (updates to COVERED)──▶ exclusions queue ──▶ exclusions Lambda
+                                                                   │ code: the cover's waiting period
+                                                                   │ Jev: every exclusion of the cover and the general ones, scored in one call
+                                                                   └─▶ claims table (EXCLUSIONS_SCREENED)
+claims table stream ──Pipe (updates to EXCLUSIONS_SCREENED)──▶ assessment queue ──▶ worker Lambda (status ASSESSING)
 ```
 
 The claim's status drives the flow. Each pipe watches the claims table's stream for one status and
@@ -45,6 +55,8 @@ queues the claim for the next Lambda, so no Lambda sends messages to the next on
 | Precheck queue | Claim ids waiting for the precheck. Dead-letter queue after 3 failed attempts. |
 | Screen queue | Claim ids waiting for the injection screen. Dead-letter queue after 3 failed attempts. |
 | Fact extractor queue | Claim ids waiting for the fact extractor. Dead-letter queue after 3 failed attempts. |
+| Coverage queue | Claim ids waiting for the coverage agent. Dead-letter queue after 3 failed attempts. |
+| Exclusions queue | Claim ids waiting for the exclusion screen. Dead-letter queue after 3 failed attempts. |
 | Assessment queue | Claim ids waiting for the worker. Dead-letter queue after 3 failed attempts. |
 | Failure queues | Intake events that failed after Lambda's retries, and stream records any pipe could not deliver. |
 
@@ -85,9 +97,31 @@ it came from and whether the claimant was unsure. The rules and worked examples 
 the text and keeps any fact whose quote is not there under `unsupported`, out of the sheet. The result
 is stored on the claim under `facts`:
 
-- **EXTRACTED**: at least one fact stands. The claim goes on to the assessment.
+- **EXTRACTED**: at least one fact stands. The claim goes on to coverage.
 - **FLAGGED**: the model found text addressed to an AI. A person looks.
 - **NEEDS_REVIEW**: the model gave no sheet, or no fact passed the quote check.
+
+The coverage agent reads the fact sheet, writes the cause chain, reads the claim's PDS in the knowledge
+bucket and names the cover, citing its lines; code checks every citation. The rules are in
+[system_prompt.md](src/lambdas/coverage/system_prompt.md). The result is stored on the claim under
+`coverage`: the clause, the reason, the cited lines, the cause chain, and for each damaged item whether
+it is insured and claimed. The agent's full working goes to the evidence bucket under
+`claims/<claim_id>/assessment/`, and `coverage.trace` points to it.
+
+- **COVERED**: a cover was found. The claim goes on to the exclusions.
+- **NO_COVER**: no cover fits. It waits for the decision stage, which is not built yet.
+- **NEEDS_REVIEW**: the agent gave no answer, or its citations failed every retry.
+
+The exclusions stage checks the cover's waiting period in code. Then TypeSafe's Jev scores, in one call,
+whether each of the cover's own exclusions and each General Exclusion could apply to the claim, with the
+same wording rules for every PDS. Why this design, and what else was tried, is in
+[docs/exclusion-screening.md](docs/exclusion-screening.md). The result is stored under `exclusions`:
+the waiting period's result, and every exclusion's score and band (LIKELY 0.7 and above, UNSURE 0.3 to
+0.7, DISMISSED below 0.3). Jev's exact request and response go to the evidence bucket, and
+`exclusions.trace` points to them. The claim becomes **EXCLUSIONS_SCREENED**. The exclusions agent,
+which will read the LIKELY and UNSURE ones, is not built yet. If Jev cannot be reached or skips an
+exclusion, the claim stays COVERED and ends in the exclusions dead-letter queue: it never moves on
+unscreened.
 
 ## Layout
 
@@ -113,11 +147,25 @@ src/
 │   │   ├── system_prompt.md  # the extraction rules and worked examples
 │   │   ├── llm.py            # the message, the JSON schema and the Claude call
 │   │   └── quotes.py         # the quote check, pure code
+│   ├── coverage/             # coverage Lambda
+│   │   ├── handler.py        # entry point: SQS message → process.py
+│   │   ├── process.py        # runs the agent, stores the summary on the claim and the working in S3
+│   │   ├── agent.py          # the agent loop and its tools
+│   │   ├── system_prompt.md  # the coverage rules and worked examples
+│   │   ├── chain.py          # the cause chain tool and its checks
+│   │   ├── citations.py      # copies and checks every cited line, pure code
+│   │   └── knowledge.py      # the read tool: files from the claim's PDS only
+│   ├── exclusions/           # exclusions Lambda
+│   │   ├── handler.py        # entry point: SQS message → process.py
+│   │   ├── process.py        # loads the catalogue, runs the checks and the screen, stores the result
+│   │   ├── checks.py         # the waiting period, pure code
+│   │   └── screen.py         # the Jev request (version v5) and the bands
 │   ├── worker/               # worker Lambda
 │   │   ├── handler.py        # entry point: SQS message → assessment.py
 │   │   └── assessment.py     # moves the claim to ASSESSING (the AI pipeline goes here)
 │   └── shared/               # copied into every Lambda's zip
 │       ├── evidence.py       # reads the claim copy from the evidence bucket
+│       ├── jev.py            # the Jev client, from the TypeSafe secret
 │       ├── gateway.py        # the Claude client, from the gateway secret
 │       ├── log.py            # one JSON log line per event
 │       ├── text.py           # cleans free text before a model reads it
@@ -137,6 +185,8 @@ src/
     │       ├── precheck/     # precheck Lambda, its SQS trigger and its IAM role
     │       ├── screen/       # screen Lambda, its SQS trigger, its IAM role and access to the API key
     │       ├── fact_extractor/ # the same, for the fact extractor
+    │       ├── coverage/     # the same, for the coverage agent, with read access to the knowledge bucket
+    │       ├── exclusions/   # the same, for the exclusion screen, with access to the TypeSafe key
     │       └── worker/       # worker Lambda, its SQS trigger and its IAM role
     └── tenants/sushant/dev/  # entry point, tfvars and local state
 scripts/
@@ -170,7 +220,9 @@ python3 -m venv .venv
 
 Before the first apply, store the gateway's details in Secrets Manager as
 `insurance-claims-workflow-dev/anthropic-gateway`, a JSON secret with two keys, `api_key` and
-`base_url`. Then build the SDK layer:
+`base_url`. Store TypeSafe's key for Jev as `typesafe-jev`, a JSON secret with one key,
+`insurance-claims-workflow-dev/typesafe-jev` (set others with the `jev_secret_name` and
+`jev_secret_field` variables). Then build the SDK layer:
 
 ```bash
 scripts/build_anthropic_layer.sh
@@ -196,6 +248,7 @@ TF="terraform -chdir=src/infra/tenants/sushant/dev"
 .venv/bin/python scripts/seed_policies.py --register path/to/policy-register.json --table "$($TF output -raw policies_table)"
 
 # 2. Upload each PDS's OKF bundle, named by the pds_id the policies use. Safe to run again.
+#    Do this before any claim reaches the exclusions stage: it reads the catalogue uploaded here.
 .venv/bin/python scripts/upload_pds.py --bucket "$($TF output -raw knowledge_bucket)" --pds-id CLA-HOME-2024 pds-corpus/CLA-HOME-2024
 
 # 3. Upload claim folders (a folder of claim folders works too). expected.json is never uploaded.
