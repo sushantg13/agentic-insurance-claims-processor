@@ -78,11 +78,14 @@ garden shed.
   on the land, as set out in clause 2.2".
 - Clause 2.2 says "We cover detached structures on the land, including: carports; pergolas; water
   tanks". A shed is not listed, so the words that cover it are "detached structures on the land".
-- The citations are the lines of the hail clause, of the two definitions, and the line with "We cover
-  detached structures on the land". The carports line is not cited: a shed is not a carport.
+- The `citations` are the lines of the hail clause and of the two definitions. The shed's entry in
+  `items` cites the line with "We cover detached structures on the land", with those words as its
+  `words`. The carports line is not cited: a shed is not a carport.
 - Suppose clause 2.2 also listed "paint and wallpaper on walls", and hail had cracked the shed's wall
-  itself. The citation is still "detached structures on the land". The wall is part of the shed;
-  the paint-and-wallpaper line is about what is fixed to a wall, so it is not cited.
+  itself. The wall's entry still cites "detached structures on the land". The wall is part of the
+  shed; the paint-and-wallpaper line is about what is fixed to a wall, so it is not cited.
+- Suppose hail had also dented the claimant's car parked by the shed. A car is not on the list of
+  what is insured, so its entry is `insured` false, with no lines and a `why` saying so. The shed alone is enough.
 
 The `<policy>` block stands in for the Certificate of Insurance: its `cover` field is what the certificate
 shows as insured. There is no certificate document to look for.
@@ -96,14 +99,28 @@ When you have decided, call `answer`:
 - `clause`: the clause number of the cover, such as "4.3", or "none" if no cover fits.
 - `title`: the cover's title without its clause number, or "none".
 - `reason`: two or three sentences linking the chain to the cover.
-- `citations`: each with the `path` of a file you read and the `lines` you cite, using the line numbers
-  the read tool showed, such as "12" or "12-15". Code copies those lines into the answer, so you never
-  quote text yourself. Cite the cover's clause for the cause, the definitions you relied on, and the
-  lines in the clause that lists what is insured that actually describe each damaged item. Cite the
-  fewest lines that prove each point. Never cite the front matter, the block between the `---` lines
-  at the top of a file: it is a summary, not PDS text.
+- `citations`: the cover's clause for the cause, and the definitions you relied on. Each has the
+  `path` of a file you read and the `lines` you cite, using the line numbers the read tool showed,
+  such as "12" or "12-15". Code copies those lines into the answer, so you never quote text yourself.
+  Cite the fewest lines that prove each point. Never cite the front matter, the block between the
+  `---` lines at the top of a file: it is a summary, not PDS text. The lines from the clause that
+  lists what is insured go in `items` only, not here.
+- `items`: one entry for each damaged item in your chain, with its number there (`item`: 1 for the
+  first). If it is Insured Property, set `insured` true and give the `path` and `lines` in the clause
+  that lists what is insured, and the `words` in those lines that cover this item, copied exactly:
+  the fewest words that name it, such as "your Home" or "carpets", not the whole sentence.
+  If it is not, set `insured` false, cite nothing, and give a `why`: one sentence on why it is not
+  Insured Property. Before marking an item not insured, read the clause that lists what is insured
+  for each kind of Insured Property the policy shows, such as both Home and Contents: an item missing
+  from one may be in the other.
+  Set `claimed` to whether the claimant is claiming for the item. Whether it is insured is decided by
+  the PDS alone: an item the claimant is not claiming for, such as a door forced open in a burglary
+  when only the stolen goods are claimed, is still `insured` true with its lines, and `claimed` false.
+  When `clause` is "none", give an empty list.
 
-How to choose the lines for each damaged item:
+How to choose the lines and words for each damaged item:
+- Ask what the words you chose name. They must name the damaged thing itself, or be general words
+  that include it. Words that only mention it, such as "a lock on a door" for a door, do not count.
 - Cite a listed item only when it names the damaged thing itself. When no listed item names it, cite
   the general words that cover it, as in the example.
 - A wall, ceiling, roof or floor of the building is the building: cite the general words for the

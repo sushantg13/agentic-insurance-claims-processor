@@ -8,8 +8,10 @@ The loop is written out by hand so every step is visible:
         if it called chain  -> check its fact ids; keep it, or send the problems back
         if it called read or answer before chain -> refuse, and ask for the chain first
         if it called read   -> fetch the files, send their numbered lines back
-        if it called answer -> copy out the cited lines; if they all hold, stop
-                               if not, send the problems back once
+        if it called answer -> copy out the cited lines, for the cover and for each item;
+                               if they all hold, stop
+                               if not, send the problems back, at most twice
+        if it replied with text and no tool call -> remind it once to call answer
 
 Each turn is recorded in `steps` with its reasoning: the `why` the read tool
 asks for, or the text Claude wrote before calling chain or answer.
@@ -23,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from coverage import chain as cause_chain
-from coverage.citations import Cited, check_citations, unread_terms
+from coverage.citations import Cited, CitedItem, check_citations, check_items, item_warnings, unread_terms
 from coverage.knowledge import MAX_FILES_PER_CALL, Knowledge
 
 SYSTEM = (Path(__file__).parent / "system_prompt.md").read_text()
@@ -32,6 +34,14 @@ MAX_TURNS = 20
 EFFORT = "high"
 MAX_TOKENS = 16000
 
+LINES = {
+    "type": "string",
+    "description": 'Line numbers from the read output: one line, such as "12", or a range, such as "12-15".',
+}
+
+MAX_CITATION_RETRIES = 2
+
+CALL_ANSWER = 'Call the answer tool to give your answer, with clause "none" if no cover fits.'
 CHAIN_FIRST = "ERROR: call chain first, to write the cause chain before reading or answering."
 
 TOOLS = [
@@ -67,24 +77,44 @@ TOOLS = [
                         "type": "object",
                         "properties": {
                             "path": {"type": "string"},
-                            "lines": {
-                                "type": "string",
-                                "description": 'Line numbers from the read output: one line, such as "12", '
-                                'or a range, such as "12-15".',
-                            },
+                            "lines": LINES,
                         },
                         "required": ["path", "lines"],
                     },
                 },
+                "items": {
+                    "type": "array",
+                    "description": "One entry for each damaged item in the chain, by its number there.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "item": {"type": "integer", "description": "The item's number in the chain, from 1."},
+                            "insured": {"type": "boolean", "description": "Whether it is Insured Property."},
+                            "claimed": {"type": "boolean", "description": "Whether the claimant is claiming for it."},
+                            "path": {"type": "string", "description": "Leave out when insured is false."},
+                            "why": {
+                                "type": "string",
+                                "description": "Only when insured is false: one sentence on why it is not "
+                                "Insured Property.",
+                            },
+                            "lines": LINES,
+                            "words": {
+                                "type": "string",
+                                "description": "The words in those lines that cover this item, copied exactly.",
+                            },
+                        },
+                        "required": ["item", "insured", "claimed"],
+                    },
+                },
             },
-            "required": ["clause", "title", "reason", "citations"],
+            "required": ["clause", "title", "reason", "citations", "items"],
         },
     },
 ]
 
 
 class NoAnswer(Exception):
-    """The agent stopped, ran out of turns, or its citations failed twice."""
+    """The agent stopped, ran out of turns, or its citations failed after every retry."""
 
 
 @dataclass
@@ -100,6 +130,7 @@ class Result:
     answer: dict
     steps: list[Step] = field(default_factory=list)
     citations: list[Cited] = field(default_factory=list)  # the cited lines, copied by code
+    items: list[CitedItem] = field(default_factory=list)  # each damaged item and the lines that insure it
     warnings: list[str] = field(default_factory=list)  # gaps that do not stop the answer
     chain: dict | None = None  # the last cause chain recorded
 
@@ -119,7 +150,8 @@ def find_cover(client: Any, model: str, knowledge: Knowledge, facts: list[str], 
     messages = [{"role": "user", "content": build_message(facts, policy, knowledge.read(["index.md"]))}]
     steps: list[Step] = []
     chain: dict | None = None
-    citation_retry_used = False
+    citation_retries = 0
+    reminded = False
 
     for turn in range(1, MAX_TURNS + 1):
         response = client.messages.create(
@@ -131,12 +163,23 @@ def find_cover(client: Any, model: str, knowledge: Knowledge, facts: list[str], 
             messages=messages,
         )
         messages.append({"role": "assistant", "content": response.content})
-        if response.stop_reason != "tool_use":
+        # A reply cut short (max_tokens) or refused cannot be trusted, even if it holds tool calls.
+        if response.stop_reason not in ("tool_use", "end_turn"):
             raise NoAnswer(f"the agent stopped without answering (stop_reason {response.stop_reason})")
+        # The gateway can mark a reply with tool calls as end_turn, so the calls decide, not stop_reason.
+        calls = [b for b in response.content if b.type == "tool_use"]
+        if not calls:
+            if reminded:
+                raise NoAnswer("the agent stopped without answering, twice")
+            # Sometimes the model writes its answer as text instead of calling answer: remind it once.
+            reminded = True
+            steps.append(Step(turn, _text(response), "none", "reminded to call answer"))
+            messages.append({"role": "user", "content": CALL_ANSWER})
+            continue
 
-        reasoning = " ".join(b.text for b in response.content if b.type == "text").strip()
+        reasoning = _text(response)
         results = []
-        for call in (b for b in response.content if b.type == "tool_use"):
+        for call in calls:
             if call.name == "chain":
                 problems = cause_chain.check_chain(call.input, len(facts))
                 steps.append(Step(turn, reasoning, "chain", problems or call.input))
@@ -155,13 +198,18 @@ def find_cover(client: Any, model: str, knowledge: Knowledge, facts: list[str], 
                 results.append(_result(call.id, knowledge.read(paths)))
             elif call.name == "answer":
                 cited, problems = check_citations(call.input, knowledge)
+                items, item_problems = check_items(call.input, chain["items"], knowledge)
+                problems += item_problems
                 steps.append(Step(turn, reasoning, "answer", problems or "citations hold"))
                 if not problems:
                     warnings = cause_chain.self_links(chain) + unread_terms(call.input["clause"], cited, knowledge)
-                    return Result(answer=call.input, steps=steps, citations=cited, warnings=warnings, chain=chain)
-                if citation_retry_used:
-                    raise NoAnswer("citations failed twice: " + "; ".join(problems))
-                citation_retry_used = True
+                    warnings += item_warnings(items, chain["items"])
+                    return Result(
+                        answer=call.input, steps=steps, citations=cited, items=items, warnings=warnings, chain=chain
+                    )
+                if citation_retries == MAX_CITATION_RETRIES:
+                    raise NoAnswer(f"citations failed {citation_retries + 1} times: " + "; ".join(problems))
+                citation_retries += 1
                 fix = "Fix these and call answer again:\n" + "\n".join(problems)
                 results.append(_result(call.id, fix, is_error=True))
             else:
@@ -169,6 +217,10 @@ def find_cover(client: Any, model: str, knowledge: Knowledge, facts: list[str], 
         messages.append({"role": "user", "content": results})
 
     raise NoAnswer(f"no answer after {MAX_TURNS} turns")
+
+
+def _text(response: Any) -> str:
+    return " ".join(b.text for b in response.content if b.type == "text").strip()
 
 
 def _result(tool_use_id: str, content: str, is_error: bool = False) -> dict:
