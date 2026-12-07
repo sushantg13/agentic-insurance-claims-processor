@@ -3,7 +3,7 @@ import pytest
 from conftest import REGION
 from moto import mock_aws
 
-from upload_pds import UploadStopped, check_bundle, upload
+from upload_pds import UploadStopped, catalogue_body, check_bundle, upload
 
 KNOWLEDGE = "test-knowledge"
 
@@ -74,29 +74,40 @@ def test_an_empty_folder_is_refused(tmp_path):
 
 
 def test_every_file_is_uploaded_under_the_pds_id(s3, bundle):
-    assert upload(s3, KNOWLEDGE, "CLA-HOME-2024", bundle) == (3, 0)
-    assert keys(s3) == ["CLA-HOME-2024/glossary/police.md", "CLA-HOME-2024/glossary/theft.md", "CLA-HOME-2024/index.md"]
+    assert upload(s3, KNOWLEDGE, "CLA-HOME-2024", bundle, catalogue_body(bundle)) == (4, 0)
+    assert keys(s3) == [
+        "CLA-HOME-2024/derived/exclusions.json",
+        "CLA-HOME-2024/glossary/police.md", "CLA-HOME-2024/glossary/theft.md",
+        "CLA-HOME-2024/index.md",
+    ]
     body = s3.get_object(Bucket=KNOWLEDGE, Key="CLA-HOME-2024/glossary/police.md")["Body"].read()
     assert body == (bundle / "glossary" / "police.md").read_bytes()
 
 
 def test_running_again_skips_files_already_there(s3, bundle):
-    upload(s3, KNOWLEDGE, "CLA-HOME-2024", bundle)
+    upload(s3, KNOWLEDGE, "CLA-HOME-2024", bundle, catalogue_body(bundle))
 
-    assert upload(s3, KNOWLEDGE, "CLA-HOME-2024", bundle) == (0, 3)
+    assert upload(s3, KNOWLEDGE, "CLA-HOME-2024", bundle, catalogue_body(bundle)) == (0, 4)
 
 
 def test_an_interrupted_upload_can_be_finished(s3, bundle):
     s3.put_object(Bucket=KNOWLEDGE, Key="CLA-HOME-2024/index.md", Body=(bundle / "index.md").read_bytes())
 
-    assert upload(s3, KNOWLEDGE, "CLA-HOME-2024", bundle) == (2, 1)
+    assert upload(s3, KNOWLEDGE, "CLA-HOME-2024", bundle, catalogue_body(bundle)) == (3, 1)
 
 
 def test_a_published_file_is_never_replaced(s3, bundle):
-    upload(s3, KNOWLEDGE, "CLA-HOME-2024", bundle)
+    upload(s3, KNOWLEDGE, "CLA-HOME-2024", bundle, catalogue_body(bundle))
     (bundle / "glossary" / "theft.md").write_text(concept(body="A changed definition."))
 
     with pytest.raises(UploadStopped):
-        upload(s3, KNOWLEDGE, "CLA-HOME-2024", bundle)
+        upload(s3, KNOWLEDGE, "CLA-HOME-2024", bundle, catalogue_body(bundle))
     body = s3.get_object(Bucket=KNOWLEDGE, Key="CLA-HOME-2024/glossary/theft.md")["Body"].read()
     assert b"See [Police]" in body
+
+
+def test_the_catalogue_is_uploaded_beside_the_bundle(s3, bundle):
+    upload(s3, KNOWLEDGE, "CLA-HOME-2024", bundle, catalogue_body(bundle))
+
+    body = s3.get_object(Bucket=KNOWLEDGE, Key="CLA-HOME-2024/derived/exclusions.json")["Body"].read()
+    assert body == catalogue_body(bundle)

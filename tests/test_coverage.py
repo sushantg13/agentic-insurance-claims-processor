@@ -7,9 +7,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from coverage.agent import CHAIN_FIRST, find_cover
+from coverage.agent import CALL_ANSWER, CHAIN_FIRST, NoAnswer, find_cover
 from coverage.chain import check_chain, self_links
-from coverage.citations import check_citations, cite, unread_terms
+from coverage.citations import check_citations, check_items, cite, item_warnings, unread_terms
 from coverage.knowledge import Knowledge
 
 FACTS = ["A heater set the curtains alight.", "The curtains burnt."]
@@ -26,7 +26,14 @@ CHAIN = {
     "other_causes": [],
     "items": [{"item": "curtains", "where": "not stated", "fact_ids": ["F2"]}],
 }
-ANSWER = {"clause": "1", "title": "Fire", "reason": "Fire.", "citations": [{"path": "covers/fire.md", "lines": "2"}]}
+CURTAINS = {"item": 1, "insured": True, "claimed": True, "path": "index.md", "lines": "1", "words": "Index"}
+ANSWER = {
+    "clause": "1",
+    "title": "Fire",
+    "reason": "Fire.",
+    "citations": [{"path": "covers/fire.md", "lines": "2"}],
+    "items": [CURTAINS],
+}
 
 
 class FakeS3:
@@ -39,12 +46,18 @@ def call(name: str, tool_input: dict, n: int = 0) -> SimpleNamespace:
 
 
 def scripted(*turns: list) -> tuple[SimpleNamespace, list]:
-    """A client whose replies are the given tool calls, one list per turn. Records what it was sent."""
+    """A client whose replies are the given tool calls, one list per turn, or text that ends the turn.
+
+    Records what it was sent.
+    """
     replies, sent = iter(turns), []
 
     def create(**kwargs):
         sent.append([dict(m) for m in kwargs["messages"]])
-        return SimpleNamespace(stop_reason="tool_use", content=next(replies))
+        reply = next(replies)
+        if isinstance(reply, str):
+            return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text=reply)])
+        return SimpleNamespace(stop_reason="tool_use", content=reply)
 
     return SimpleNamespace(messages=SimpleNamespace(create=create)), sent
 
@@ -205,4 +218,205 @@ def test_a_citation_sent_as_text_is_a_problem():
     )
     assert check_citations({**ANSWER, "citations": "covers/fire.md"}, knowledge)[1] == [
         "citations must be a list of objects, each with a path and lines"
+    ]
+
+
+def insured_items(entries: list, clause: str = "3.1") -> tuple:
+    """check_items on a house with a burnt wall and a burnt car, against a made-up what-is-insured clause."""
+    knowledge = Knowledge(s3=FakeS3(), bucket="bucket", pds_id="PDS-1")
+    knowledge.files = {
+        "property/home.md": (
+            "### 3.1 Home\nWe cover your [Home](../glossary/home.md), including:\n- coverings fixed to walls;"
+        )
+    }
+    chain_items = [{"item": "wall", "where": "kitchen", "fact_ids": ["F1"]}, {"item": "car", "where": "driveway"}]
+    return check_items({"clause": clause, "items": entries}, chain_items, knowledge)
+
+
+WALL = {"item": 1, "insured": True, "claimed": True, "path": "property/home.md", "lines": "2", "words": "your Home"}
+CAR = {"item": 2, "insured": False, "claimed": True, "why": "A car is not on the list of what is insured."}
+
+
+def test_each_item_gets_its_own_lines_and_an_uninsured_item_cites_nothing():
+    items, problems = insured_items([WALL, CAR])
+
+    assert problems == []
+    assert items[0].words == "your Home" and items[0].citation.lines == "2"
+    assert not items[1].insured and items[1].citation is None
+
+
+@pytest.mark.parametrize(
+    "entries, problem",
+    [
+        ([WALL], "item 2 (car) has no entry in items"),
+        ([WALL, CAR, {**CAR}], "items 3: item 2 is given twice"),
+        ([WALL, CAR, {**CAR, "item": 3}], "items 3: item must be the number of a damaged item in the chain, 1-2"),
+        ([{**WALL, "words": "the house"}, CAR], 'items 1: "the house" is not in property/home.md lines 2'),
+        ([{**WALL, "words": ""}, CAR], "items 1: give the words in the cited lines that cover the item"),
+        ([{**WALL, "insured": "yes"}, CAR], "items 1: insured must be true or false"),
+        ([{**WALL, "claimed": None}, CAR], "items 1: claimed must be true or false"),
+        ([WALL, {**CAR, "why": ""}], "items 2: give a why: one sentence on why it is not Insured Property"),
+        ([{**WALL, "lines": "9"}, CAR], "items 1: property/home.md has lines 1-3"),
+        ([{**WALL, "insured": False, "why": "Not listed."}, CAR], "a cover was chosen but no damaged item is insured"),
+    ],
+)
+def test_item_problems(entries, problem):
+    _, problems = insured_items(entries)
+
+    assert len(problems) == 1 and problems[0].startswith(problem)
+
+
+def test_words_may_span_the_cited_lines_and_ignore_case_and_links():
+    wall = {**WALL, "lines": "2-3", "words": "home), including: - Coverings fixed to walls"}
+
+    message = 'items 1: "home), including: - Coverings fixed to walls" is not in property/home.md lines 2-3'
+    assert insured_items([wall, CAR])[1] == [message]
+    assert insured_items([{**wall, "words": "Home, including: - coverings fixed to walls"}, CAR])[1] == []
+
+
+def test_items_are_not_checked_when_no_cover_is_chosen():
+    assert insured_items([], clause="none") == ([], [])
+
+
+def test_a_missing_item_is_sent_back_with_the_answer():
+    client, sent = scripted(
+        [call("chain", CHAIN)],
+        [call("answer", {**ANSWER, "items": [], "citations": [{"path": "index.md", "lines": "1"}]})],
+        [call("answer", {**ANSWER, "citations": [{"path": "index.md", "lines": "1"}]}, n=1)],
+    )
+
+    result, _ = run(client)
+
+    assert "item 1 (curtains) has no entry in items" in sent[2][-1]["content"][0]["content"]
+    assert [entry.words for entry in result.items] == ["Index"]
+
+
+ON_INDEX = {**ANSWER, "citations": [{"path": "index.md", "lines": "1"}]}
+NOT_IN_FILE = {**ON_INDEX, "citations": [{"path": "index.md", "lines": "9"}]}
+
+
+def test_an_answer_written_as_text_gets_one_reminder():
+    client, sent = scripted([call("chain", CHAIN)], "It is the fire cover, 1.", [call("answer", ON_INDEX)])
+
+    result, _ = run(client)
+
+    assert sent[2][-1] == {"role": "user", "content": CALL_ANSWER}
+    assert [step.detail for step in result.steps][1] == "reminded to call answer"
+    assert result.answer == ON_INDEX
+
+
+def test_a_second_answer_written_as_text_stops_the_run():
+    client, _ = scripted([call("chain", CHAIN)], "It is 1.", "Still 1.")
+
+    with pytest.raises(NoAnswer, match="stopped without answering, twice"):
+        run(client)
+
+
+def test_tool_calls_marked_end_turn_are_still_run():
+    client, sent = scripted([call("chain", CHAIN)], [call("answer", ON_INDEX)])
+    create = client.messages.create
+    client.messages.create = lambda **kwargs: SimpleNamespace(**{**vars(create(**kwargs)), "stop_reason": "end_turn"})
+
+    result, _ = run(client)
+
+    assert result.answer == ON_INDEX
+    assert sent[1][-1]["content"][0]["type"] == "tool_result"
+
+
+def test_a_reply_cut_short_stops_the_run():
+    client, _ = scripted([call("chain", CHAIN)])
+    create = client.messages.create
+    client.messages.create = lambda **kwargs: SimpleNamespace(**{**vars(create(**kwargs)), "stop_reason": "max_tokens"})
+
+    with pytest.raises(NoAnswer, match="stop_reason max_tokens"):
+        run(client)
+
+
+def test_citations_are_sent_back_twice_then_the_run_stops():
+    bad = [call("answer", NOT_IN_FILE, n) for n in range(3)]
+    client, _ = scripted([call("chain", CHAIN)], *[[b] for b in bad])
+
+    with pytest.raises(NoAnswer, match="citations failed 3 times"):
+        run(client)
+
+
+def test_an_answer_fixed_on_the_second_retry_stands():
+    client, _ = scripted(
+        [call("chain", CHAIN)],
+        [call("answer", NOT_IN_FILE)],
+        [call("answer", NOT_IN_FILE, n=1)],
+        [call("answer", ON_INDEX, n=2)],
+    )
+
+    result, _ = run(client)
+
+    assert result.answer == ON_INDEX
+
+
+def test_too_many_lines_names_the_range_and_how_to_fix_it():
+    knowledge = Knowledge(s3=FakeS3(), bucket="bucket", pds_id="PDS-1")
+    knowledge.files = {"property/contents.md": "\n".join(f"line {n}" for n in range(1, 10))}
+
+    answer = {**ANSWER, "citations": [{"path": "property/contents.md", "lines": "2-7"}]}
+
+    _, problems = check_citations(answer, knowledge)
+
+    assert problems == [
+        "citation 1: property/contents.md lines 2-7 is 6 lines; cite at most 4: "
+        "only the lines with the words you rely on, or split it into two citations"
+    ]
+
+
+def test_uninsured_and_unclaimed_items_are_warned_about():
+    items, problems = insured_items([{**WALL, "claimed": False}, CAR])
+    chain_items = [{"item": "wall"}, {"item": "car"}]
+
+    assert problems == []
+    assert item_warnings(items, chain_items) == [
+        "item 1 (wall) is insured but not claimed",
+        "item 2 (car) marked not insured: A car is not on the list of what is insured.",
+    ]
+
+
+LIMITS_PDS = """### 3.2 Contents
+
+#### 3.2.1 What is insured as 'Contents'?
+- household electrical items;
+
+#### 3.2.4 Limits for specific types of Contents
+Computer equipment. $10,000 in total.
+"""
+
+
+@pytest.mark.parametrize(
+    "lines, words, problem",
+    [
+        ("7", "Computer equipment", "items 1: property/contents.md lines 7 are under '3.2.4 Limits for specific"),
+        ("4-7", "household electrical items", "items 1: property/contents.md lines 4-7 are under '3.2.4 Limits"),
+        ("4", "household electrical items", None),
+    ],
+)
+def test_item_lines_under_a_limits_heading_are_sent_back(lines, words, problem):
+    knowledge = Knowledge(s3=FakeS3(), bucket="bucket", pds_id="PDS-1")
+    knowledge.files = {"property/contents.md": LIMITS_PDS}
+    laptop = {**WALL, "path": "property/contents.md", "lines": lines, "words": words}
+
+    _, problems = check_items({"clause": "4.3", "items": [laptop]}, [{"item": "laptop"}], knowledge)
+
+    if problem is None:
+        assert problems == []
+    else:
+        assert len(problems) == 1 and problems[0].startswith(problem)
+
+
+def test_too_many_lines_for_an_item_does_not_suggest_splitting():
+    knowledge = Knowledge(s3=FakeS3(), bucket="bucket", pds_id="PDS-1")
+    knowledge.files = {"property/home.md": "\n".join(f"line {n}" for n in range(1, 10))}
+    wall = {**WALL, "lines": "2-7", "words": "line 2"}
+
+    _, problems = check_items({"clause": "1", "items": [wall]}, [{"item": "wall"}], knowledge)
+
+    assert problems == [
+        "items 1: property/home.md lines 2-7 is 6 lines; cite at most 4: "
+        "only the lines with the words that cover this item"
     ]

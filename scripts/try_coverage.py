@@ -73,6 +73,14 @@ def run(name: str, facts: list[str], expected: str, client, model: str, s3, buck
     print(f"  {answer['reason']}")
     for citation in result.citations:
         print(f"  cite {citation.path} lines {citation.lines}: {plain(citation.text)!r}")
+    names = [item["item"] for item in result.chain["items"]]
+    for entry in result.items:
+        name = names[entry.item - 1] + ("" if entry.claimed else " (not claimed)")
+        if not entry.insured:
+            print(f"  item {entry.item} {name}: not insured ({entry.why})")
+            continue
+        cited = entry.citation
+        print(f"  item {entry.item} {name}: {entry.words!r} in {cited.path} lines {cited.lines}: {plain(cited.text)!r}")
     for warning in result.warnings:
         print(f"  WARNING: {warning}")
     print(f"  files read: {len(knowledge.reads)}")

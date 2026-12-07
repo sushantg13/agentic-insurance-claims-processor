@@ -10,6 +10,9 @@ Before anything is sent, the bundle is checked:
 - every file with frontmatter names this pds_id, so a bundle cannot be filed under the wrong PDS;
 - every relative link points to a file inside the bundle, so following a link never leaves it.
 
+The exclusion catalogue (exclusion_catalogue.py) is built from the bundle and uploaded with it, as
+<pds_id>/derived/exclusions.json, so the exclusions stage never has to parse the PDS.
+
 Each file is uploaded with "only if no file has this name yet". Running the
 script again is safe: a file already there with the same content is skipped,
 and a file already there with different content stops the script.
@@ -19,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import re
 import sys
 from pathlib import Path
@@ -26,12 +30,16 @@ from pathlib import Path
 import boto3
 from botocore.exceptions import ClientError
 
+from exclusion_catalogue import build
+
 # pds_ids look like CLA-HOME-2024: capitals, digits and hyphens only.
 PDS_ID = re.compile(r"^[A-Z0-9][A-Z0-9-]*$")
 FRONTMATTER = re.compile(r"\A---\n(.*?)\n---\n", re.S)
 PDS_ID_FIELD = re.compile(r'^x-claurich-pds-id:\s*"?([^"\n]+?)"?\s*$', re.M)
 # Markdown links: [text](target). The target is what we check.
 LINK = re.compile(r"\]\(([^)\s]+)\)")
+MARKDOWN = "text/markdown; charset=utf-8"
+CATALOGUE = "derived/exclusions.json"
 
 
 class UploadStopped(Exception):
@@ -71,18 +79,24 @@ def check_bundle(folder: Path, pds_id: str) -> list[str]:
     return problems
 
 
-def upload(s3, bucket: str, pds_id: str, folder: Path) -> tuple[int, int]:
-    """Upload every file under <pds_id>/. Returns (uploaded, already there)."""
+def catalogue_body(folder: Path) -> bytes:
+    """The exclusion catalogue as it is uploaded. Built the same way every time, so a rerun matches."""
+    return json.dumps(build(folder), indent=2).encode("utf-8")
+
+
+def upload(s3, bucket: str, pds_id: str, folder: Path, catalogue: bytes) -> tuple[int, int]:
+    """Upload every file, and the catalogue, under <pds_id>/. Returns (uploaded, already there)."""
+    files = [(path.relative_to(folder).as_posix(), path.read_bytes(), MARKDOWN) for path in bundle_files(folder)]
+    files.append((CATALOGUE, catalogue, "application/json"))
     uploaded = skipped = 0
-    for path in bundle_files(folder):
-        key = f"{pds_id}/{path.relative_to(folder).as_posix()}"
-        body = path.read_bytes()
+    for name, body, content_type in files:
+        key = f"{pds_id}/{name}"
         try:
             s3.put_object(
                 Bucket=bucket,
                 Key=key,
                 Body=body,
-                ContentType="text/markdown; charset=utf-8",
+                ContentType=content_type,
                 IfNoneMatch="*",  # only if no file has this name yet; S3 refuses otherwise
             )
             uploaded += 1
@@ -111,8 +125,14 @@ def main() -> None:
     if problems:
         sys.exit("Nothing uploaded. Fix these first:\n" + "\n".join(f"  {p}" for p in problems))
 
+    catalogue = catalogue_body(args.folder)
+    built = json.loads(catalogue)
+    print(f"catalogue: {len(built['exclusions'])} exclusions, {len(built['waiting_periods'])} waiting periods")
+    if built["covers_without_exclusions"]:
+        # Some covers have none; a PDS whose headings differ shows up here too.
+        print(f"  no exclusions heading under: {', '.join(built['covers_without_exclusions'])}")
     try:
-        uploaded, skipped = upload(boto3.client("s3"), args.bucket, args.pds_id, args.folder)
+        uploaded, skipped = upload(boto3.client("s3"), args.bucket, args.pds_id, args.folder, catalogue)
     except UploadStopped as err:
         sys.exit(f"Stopped: {err}. A published PDS is never changed; give a new version its own pds id.")
     print(f"{args.pds_id}: {uploaded} files uploaded, {skipped} already there")
