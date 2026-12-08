@@ -1,1 +1,1 @@
-"""Worker Lambda: takes claims off the assessment queue and assesses them."""
+"""Worker Lambda: takes judged claims off the assessment queue, decides them and picks their path."""

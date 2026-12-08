@@ -1,4 +1,4 @@
-"""Lambda entry point: messages from the assessment queue, one claim id each."""
+"""Lambda entry point: messages from the assessment queue, one claim id each, decided in code."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ from typing import Any
 
 import boto3
 
-from worker.assessment import start_assessment
 from shared.log import log
+from worker.decision import decide_claim
 
 _claims_table = None
 
@@ -27,9 +27,9 @@ def handler(event: dict, context: Any) -> dict:
     for record in event.get("Records", []):
         try:
             claim_id = json.loads(record["body"])["claim_id"]
-            start_assessment(claim_id, table)
+            decide_claim(claim_id, table)
         except Exception as err:  # noqa: BLE001 - report the message as failed so SQS retries it
-            log("assessment.message_failed", message_id=record.get("messageId"), error=repr(err))
+            log("decision.message_failed", message_id=record.get("messageId"), error=repr(err))
             failures.append({"itemIdentifier": record["messageId"]})
     # Only failed messages return to the queue; after enough attempts they move to the DLQ.
     return {"batchItemFailures": failures}

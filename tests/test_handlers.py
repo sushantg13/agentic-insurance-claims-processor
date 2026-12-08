@@ -6,7 +6,6 @@ from conftest import CLAIMS_TABLE, EVIDENCE, INBOX, INTAKE_LOG_TABLE, POLICIES_T
 
 from intake import handler as intake_handler
 from worker import handler as worker_handler
-from worker.assessment import StartOutcome, start_assessment
 
 
 @pytest.fixture
@@ -39,35 +38,9 @@ def test_intake_handler_decodes_url_encoded_keys(lambda_env):
 
 
 def put_screened_claim(aws, claim_id="CLM-2026-000101"):
-    aws.claims.put_item(Item={"claim_id": claim_id, "status": "EXCLUSIONS_SCREENED"})
-
-
-def test_start_assessment_moves_a_screened_claim_to_assessing(aws):
-    put_screened_claim(aws)
-
-    assert start_assessment("CLM-2026-000101", aws.claims) is StartOutcome.STARTED
-    assert aws.claims.get_item(Key={"claim_id": "CLM-2026-000101"})["Item"]["status"] == "ASSESSING"
-
-
-def test_redelivered_message_does_not_restart_assessment(aws):
-    put_screened_claim(aws)
-    start_assessment("CLM-2026-000101", aws.claims)
-    started = aws.claims.get_item(Key={"claim_id": "CLM-2026-000101"})["Item"]
-
-    assert start_assessment("CLM-2026-000101", aws.claims) is StartOutcome.ALREADY_STARTED
-    assert aws.claims.get_item(Key={"claim_id": "CLM-2026-000101"})["Item"] == started
-
-
-def test_flagged_claim_is_never_assessed(aws):
-    aws.claims.put_item(Item={"claim_id": "CLM-2026-000101", "status": "FLAGGED"})
-
-    assert start_assessment("CLM-2026-000101", aws.claims) is not StartOutcome.STARTED
-    assert aws.claims.get_item(Key={"claim_id": "CLM-2026-000101"})["Item"]["status"] == "FLAGGED"
-
-
-def test_message_for_unknown_claim_is_dropped_without_creating_it(aws):
-    assert start_assessment("CLM-0000-000000", aws.claims) is StartOutcome.NOT_FOUND
-    assert "Item" not in aws.claims.get_item(Key={"claim_id": "CLM-0000-000000"})
+    aws.claims.put_item(
+        Item={"claim_id": claim_id, "status": "NEEDS_REVIEW", "claimed_amount_aud": 100, "coverage": {}}
+    )
 
 
 def test_worker_reports_only_failed_messages(lambda_env):
@@ -82,4 +55,4 @@ def test_worker_reports_only_failed_messages(lambda_env):
     response = worker_handler.handler(event, None)
 
     assert response == {"batchItemFailures": [{"itemIdentifier": "bad"}]}
-    assert lambda_env.claims.get_item(Key={"claim_id": "CLM-2026-000101"})["Item"]["status"] == "ASSESSING"
+    assert lambda_env.claims.get_item(Key={"claim_id": "CLM-2026-000101"})["Item"]["status"] == "ROUTED"
