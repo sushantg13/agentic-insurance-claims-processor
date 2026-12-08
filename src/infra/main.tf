@@ -8,9 +8,9 @@ locals {
   prefix     = "${var.project}-${var.env}"
 
   # Each Lambda ships only its own folder in src/lambdas, plus the shared folder.
-  # Markdown files are included because the fact extractor's prompt is one.
+  # Markdown files are included because the fact extractor's and exclusions agent's prompts are.
   lambdas_dir = "${path.module}/../lambdas"
-  lambdas     = ["intake", "precheck", "screen", "fact_extractor", "coverage", "exclusions", "worker"]
+  lambdas     = ["intake", "precheck", "screen", "fact_extractor", "coverage", "exclusions", "exclusions_agent", "worker"]
 
   packages = {
     for name in local.lambdas : name => {
@@ -83,14 +83,15 @@ module "dynamodb" {
 module "sqs" {
   source = "./modules/sqs"
 
-  prefix                                    = local.prefix
-  precheck_visibility_timeout_seconds       = var.precheck_timeout_seconds * 6
-  screen_visibility_timeout_seconds         = var.screen_timeout_seconds * 6
-  fact_extractor_visibility_timeout_seconds = var.fact_extractor_timeout_seconds * 6
-  coverage_visibility_timeout_seconds       = var.coverage_timeout_seconds * 6
-  exclusions_visibility_timeout_seconds     = var.exclusions_timeout_seconds * 6
-  assessment_visibility_timeout_seconds     = var.worker_timeout_seconds * 6
-  max_receive_count                         = var.max_receive_count
+  prefix                                      = local.prefix
+  precheck_visibility_timeout_seconds         = var.precheck_timeout_seconds * 6
+  screen_visibility_timeout_seconds           = var.screen_timeout_seconds * 6
+  fact_extractor_visibility_timeout_seconds   = var.fact_extractor_timeout_seconds * 6
+  coverage_visibility_timeout_seconds         = var.coverage_timeout_seconds * 6
+  exclusions_visibility_timeout_seconds       = var.exclusions_timeout_seconds * 6
+  exclusions_agent_visibility_timeout_seconds = var.exclusions_agent_timeout_seconds * 6
+  assessment_visibility_timeout_seconds       = var.worker_timeout_seconds * 6
+  max_receive_count                           = var.max_receive_count
 }
 
 module "intake_lambda" {
@@ -116,7 +117,8 @@ module "intake_lambda" {
 #   SCREENED (update)     -> fact extractor queue -> fact extractor Lambda
 #   EXTRACTED (update)    -> coverage queue   -> coverage Lambda
 #   COVERED (update)      -> exclusions queue -> exclusions Lambda
-#   EXCLUSIONS_SCREENED (update) -> assessment queue -> worker Lambda
+#   EXCLUSIONS_SCREENED (update) -> exclusions agent queue -> exclusions agent Lambda
+#   EXCLUSIONS_JUDGED, NO_COVER or NEEDS_REVIEW (update) -> assessment queue -> worker Lambda (the decision)
 module "precheck_pipe" {
   source = "./modules/eventbridge_pipe"
 
@@ -250,7 +252,7 @@ module "coverage_lambda" {
   coverage_queue_arn   = module.sqs.coverage.arn
 }
 
-# NO_COVER and NEEDS_REVIEW claims never match; they wait for the decision stage or a person.
+# NO_COVER and NEEDS_REVIEW claims never match; they go straight to the decision.
 module "exclusions_pipe" {
   source = "./modules/eventbridge_pipe"
 
@@ -283,16 +285,50 @@ module "exclusions_lambda" {
   exclusions_queue_arn = module.sqs.exclusions.arn
 }
 
+module "exclusions_agent_pipe" {
+  source = "./modules/eventbridge_pipe"
+
+  prefix      = local.prefix
+  account_id  = local.account_id
+  name        = "claims-to-exclusions-agent"
+  description = "Claims with exclusions screened by Jev to the exclusions agent queue"
+  filter_pattern = {
+    eventName = ["MODIFY"]
+    dynamodb  = { NewImage = { status = { S = ["EXCLUSIONS_SCREENED"] } } }
+  }
+  claims_stream_arn     = module.dynamodb.claims_table.stream_arn
+  target_queue_arn      = module.sqs.exclusions_agent.arn
+  dead_letter_queue_arn = module.sqs.pipe_dlq.arn
+}
+
+module "exclusions_agent_lambda" {
+  source = "./modules/lambda/exclusions_agent"
+
+  prefix                     = local.prefix
+  package                    = local.packages["exclusions_agent"]
+  anthropic_layer_arn        = aws_lambda_layer_version.anthropic.arn
+  anthropic_secret_arn       = data.aws_secretsmanager_secret.anthropic.arn
+  anthropic_model_id         = var.anthropic_model_id
+  timeout_seconds            = var.exclusions_agent_timeout_seconds
+  log_retention_days         = var.log_retention_days
+  max_concurrency            = var.exclusions_agent_max_concurrency
+  evidence_bucket            = module.s3.evidence_bucket
+  knowledge_bucket           = module.s3.knowledge_bucket
+  claims_table               = module.dynamodb.claims_table
+  exclusions_agent_queue_arn = module.sqs.exclusions_agent.arn
+}
+
+# Three statuses are ready for the decision. Each is set once, by one update, so each claim is queued once.
 module "assessment_pipe" {
   source = "./modules/eventbridge_pipe"
 
   prefix      = local.prefix
   account_id  = local.account_id
   name        = "claims-to-assessment"
-  description = "Claims with exclusions screened to the assessment queue"
+  description = "Claims ready for the decision to the assessment queue"
   filter_pattern = {
     eventName = ["MODIFY"]
-    dynamodb  = { NewImage = { status = { S = ["EXCLUSIONS_SCREENED"] } } }
+    dynamodb  = { NewImage = { status = { S = ["EXCLUSIONS_JUDGED", "NO_COVER", "NEEDS_REVIEW"] } } }
   }
   claims_stream_arn     = module.dynamodb.claims_table.stream_arn
   target_queue_arn      = module.sqs.assessment.arn

@@ -108,6 +108,18 @@ variable "exclusions_max_concurrency" {
   default     = 2
 }
 
+variable "exclusions_agent_timeout_seconds" {
+  description = "Timeout for the exclusions agent Lambda, which makes one model call per condition and exception. Its queue's visibility timeout is six times this."
+  type        = number
+  default     = 600
+}
+
+variable "exclusions_agent_max_concurrency" {
+  description = "Most exclusions agent Lambdas that SQS may run at once. Each makes many model calls, so keep it within the API rate limit. Minimum 2."
+  type        = number
+  default     = 2
+}
+
 variable "jev_secret_name" {
   description = "Secrets Manager secret holding TypeSafe's key as JSON, created by hand before applying."
   type        = string
@@ -121,19 +133,19 @@ variable "jev_secret_field" {
 }
 
 variable "anthropic_model_id" {
-  description = "Model the screen, fact extractor and coverage agent call, as the gateway names it."
+  description = "Model the screen, fact extractor, coverage agent and exclusions agent call, as the gateway names it."
   type        = string
   default     = "au.anthropic.claude-sonnet-5"
 }
 
 variable "worker_timeout_seconds" {
-  description = "Timeout for the assessment worker Lambda. The queue's visibility timeout is six times this."
+  description = "Timeout for the worker Lambda, which decides a claim in code. The queue's visibility timeout is six times this."
   type        = number
   default     = 60
 }
 
 variable "worker_max_concurrency" {
-  description = "Most worker Lambdas that SQS may run at once. Size this to the model API rate limit once the AI pipeline exists. Minimum 2."
+  description = "Most worker Lambdas that SQS may run at once. Minimum 2."
   type        = number
   default     = 2
 }

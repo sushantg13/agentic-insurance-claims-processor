@@ -38,6 +38,10 @@ output "exclusions_queue_url" {
   value = module.infra.exclusions_queue_url
 }
 
+output "exclusions_agent_queue_url" {
+  value = module.infra.exclusions_agent_queue_url
+}
+
 output "assessment_queue_url" {
   value = module.infra.assessment_queue_url
 }

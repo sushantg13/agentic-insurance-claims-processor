@@ -1,5 +1,5 @@
-# Worker: takes screened claim ids off the assessment queue. For now it only marks the
-# claim as being assessed; the AI pipeline replaces its handler later.
+# Worker: takes claim ids ready for the decision off the assessment queue and decides each in
+# code: the outcome, its confidence and its path (DECIDED for the agent, ROUTED for an assessor).
 
 resource "aws_cloudwatch_log_group" "this" {
   name              = "/aws/lambda/${var.prefix}-worker"

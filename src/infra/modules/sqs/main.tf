@@ -93,7 +93,26 @@ resource "aws_sqs_queue" "exclusions_dlq" {
   sqs_managed_sse_enabled   = true
 }
 
-# Claims whose exclusions are screened, waiting for the rest of the assessment. Messages carry only the claim id.
+# Claims whose exclusions Jev screened, waiting for the exclusions agent. Messages carry only the claim id.
+resource "aws_sqs_queue" "exclusions_agent" {
+  name                       = "${var.prefix}-exclusions-agent"
+  visibility_timeout_seconds = var.exclusions_agent_visibility_timeout_seconds
+  message_retention_seconds  = 345600
+  sqs_managed_sse_enabled    = true
+
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.exclusions_agent_dlq.arn
+    maxReceiveCount     = var.max_receive_count
+  })
+}
+
+resource "aws_sqs_queue" "exclusions_agent_dlq" {
+  name                      = "${var.prefix}-exclusions-agent-dlq"
+  message_retention_seconds = 1209600
+  sqs_managed_sse_enabled   = true
+}
+
+# Claims ready for the decision: exclusions judged, no cover, or coverage needing review. Messages carry only the claim id.
 resource "aws_sqs_queue" "assessment" {
   name                       = "${var.prefix}-assessment"
   visibility_timeout_seconds = var.assessment_visibility_timeout_seconds
