@@ -38,6 +38,14 @@ output "exclusions_dlq" {
   value = { arn = aws_sqs_queue.exclusions_dlq.arn, url = aws_sqs_queue.exclusions_dlq.url }
 }
 
+output "exclusions_agent" {
+  value = { arn = aws_sqs_queue.exclusions_agent.arn, url = aws_sqs_queue.exclusions_agent.url }
+}
+
+output "exclusions_agent_dlq" {
+  value = { arn = aws_sqs_queue.exclusions_agent_dlq.arn, url = aws_sqs_queue.exclusions_agent_dlq.url }
+}
+
 output "assessment" {
   value = { arn = aws_sqs_queue.assessment.arn, url = aws_sqs_queue.assessment.url }
 }
