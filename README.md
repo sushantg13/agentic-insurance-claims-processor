@@ -48,17 +48,21 @@ queues the claim for the next Lambda, so no Lambda sends messages to the next on
 |---|---|
 | Inbox bucket | Where claim folders are dropped. Uploads expire after 30 days. |
 | Evidence bucket | The submission and attachments exactly as received, under `claims/<claim_id>/<sha256>/`. Object Lock in governance mode. |
-| Knowledge bucket | One folder per PDS, named by its `pds_id`, holding its OKF bundle and its exclusion catalogue (`derived/exclusions.json`). Its policy refuses overwrites and deletes: a new PDS version gets a new `pds_id`. |
+| PDS sources bucket | Where a PDS's Markdown is uploaded, as `<product>/<pds_id>.md`, to be ingested. Versioned: every upload is kept. |
+| Knowledge bucket | One folder per PDS, named by its `pds_id`, holding its OKF bundle. Its policy refuses overwrites and deletes: a new PDS version gets a new `pds_id`. |
+| Derived bucket | What ingestion makes from each PDS, outside its bundle: `<pds_id>/exclusions.json` (the exclusion catalogue), `<pds_id>/splits/` and `<pds_id>/conditions.json`. Write-once like the knowledge bucket. The coverage agent cannot read it. |
 | `claims` table | One item per lodged claim: status, policy, PDS id, hashes and evidence locations. Its stream feeds the queue. |
 | `policies` table | The policy register, seeded from a JSON file. |
 | `intake-log` table | Every intake decision: accepted, duplicate, conflict or rejected, with reasons. |
+| `pds` table | One item per ingested PDS: product, status (RECEIVED, BUNDLED, READY or FAILED), problems, and what each ingestion stage made. Precheck sends on only claims whose PDS is READY. |
 | Precheck queue | Claim ids waiting for the precheck. Dead-letter queue after 3 failed attempts. |
 | Screen queue | Claim ids waiting for the injection screen. Dead-letter queue after 3 failed attempts. |
 | Fact extractor queue | Claim ids waiting for the fact extractor. Dead-letter queue after 3 failed attempts. |
 | Coverage queue | Claim ids waiting for the coverage agent. Dead-letter queue after 3 failed attempts. |
 | Exclusions queue | Claim ids waiting for the exclusion screen. Dead-letter queue after 3 failed attempts. |
 | Assessment queue | Claim ids waiting for the worker. Dead-letter queue after 3 failed attempts. |
-| Failure queues | Intake events that failed after Lambda's retries, and stream records any pipe could not deliver. |
+| PDS conditions queue | Bundled PDS ids waiting for the conditions stage. Dead-letter queue after 3 failed attempts. |
+| Failure queues | Intake and PDS-upload events that failed after Lambda's retries, and stream records any pipe could not deliver. |
 
 Intake outcomes:
 
@@ -169,6 +173,21 @@ src/
 │   ├── worker/               # worker Lambda: the decision
 │   │   ├── handler.py        # entry point: SQS message → decision.py
 │   │   └── decision.py       # outcome, confidence and path, in code
+│   ├── pds_bundler/          # PDS ingestion 1: a PDS's Markdown → its OKF bundle and catalogue
+│   │   ├── handler.py        # entry point: S3 upload event → process.py
+│   │   ├── process.py        # checks, describes, builds, publishes; records the PDS in the pds table
+│   │   ├── products.py       # home or motor: its template, prompt and layout checks
+│   │   ├── home.json         # the home layout: section folders and types, term aliases
+│   │   ├── home_prompt.md    # asks the model for one description per concept
+│   │   ├── descriptions.py   # that one model call, and the checks on its reply
+│   │   ├── okf.py            # the bundle, copied verbatim from the PDS, and the check that proves it
+│   │   ├── catalogue.py      # every exclusion and waiting period in a bundle, copied by code
+│   │   └── publish.py        # the bundle checks and the write-once upload
+│   ├── pds_conditions/       # PDS ingestion 2: each exclusion → its conditions
+│   │   ├── handler.py        # entry point: SQS message → process.py
+│   │   ├── process.py        # splits every exclusion, several at a time; publishes when all are clean
+│   │   ├── split.py          # one exclusion per model call, and the code check on the split
+│   │   └── split_prompt.md   # the splitter's prompt
 │   └── shared/               # copied into every Lambda's zip
 │       ├── evidence.py       # reads the claim copy from the evidence bucket
 │       ├── jev.py            # the Jev client, from the TypeSafe secret
@@ -185,10 +204,10 @@ src/
     ├── outputs.tf
     ├── provider.tf
     ├── modules/              # one folder per AWS service
-    │   ├── s3/               # inbox and evidence buckets
-    │   ├── dynamodb/         # claims, policies and intake-log tables
+    │   ├── s3/               # inbox, evidence, knowledge, PDS sources and derived buckets
+    │   ├── dynamodb/         # claims, policies, intake-log and pds tables
     │   ├── sqs/              # a queue per stage, and the failure queues
-    │   ├── eventbridge_pipe/ # claims stream → a queue, by status; used once per stage
+    │   ├── eventbridge_pipe/ # a table's stream → a queue, by status; used once per stage
     │   └── lambda/
     │       ├── intake/       # intake Lambda, its S3 trigger and its IAM role
     │       ├── precheck/     # precheck Lambda, its SQS trigger and its IAM role
@@ -196,17 +215,17 @@ src/
     │       ├── fact_extractor/ # the same, for the fact extractor
     │       ├── coverage/     # the same, for the coverage agent, with read access to the knowledge bucket
     │       ├── exclusions/   # the same, for the exclusion screen, with access to the TypeSafe key
-    │       ├── exclusions_agent/ # the same, for the exclusions agent, reading each PDS's derived files
+    │       ├── exclusions_agent/ # the same, for the exclusions agent, reading each PDS's catalogue and conditions
+    │       ├── pds_bundler/  # PDS ingestion 1: S3 trigger, writes the bundle and catalogue
+    │       ├── pds_conditions/ # PDS ingestion 2: SQS trigger, writes the conditions
     │       └── worker/       # worker Lambda (the decision), its SQS trigger and its IAM role
     └── tenants/sushant/dev/  # entry point, tfvars and local state
 scripts/
 ├── build_anthropic_layer.sh  # download the anthropic SDK for the model Lambdas' layer
 ├── seed_policies.py          # load a policy register into the policies table
-├── upload_pds.py             # check a PDS's OKF bundle, then upload it with its catalogue; never replaces a file
-├── exclusion_catalogue.py    # every exclusion and waiting period in a bundle, copied by code
-├── exclusion_conditions.py   # split each exclusion into conditions, once per PDS, for review
-├── upload_conditions.py      # upload the reviewed conditions as derived/conditions.json
-├── try_exclusions_judge.py   # run the condition judge on stored claims, writing nothing
+├── exclusion_conditions.py   # split a few exclusions into conditions locally, with the Lambda's code
+├── adopt_pds.py              # register a PDS published before ingestion existed (CLA-HOME-2024) as READY
+├── pds_to_okf.py             # build or check a PDS's OKF bundle locally from a full config
 ├── ui.sh                     # start the claims inspector
 └── upload_claims.py          # upload claim folders: attachments first, claim JSON last
 tests/                        # pytest suite against moto; makes no AWS calls
@@ -261,9 +280,10 @@ TF="terraform -chdir=src/infra/tenants/sushant/dev"
 # 1. Load the policy register.
 .venv/bin/python scripts/seed_policies.py --register path/to/policy-register.json --table "$($TF output -raw policies_table)"
 
-# 2. Upload each PDS's OKF bundle, named by the pds_id the policies use. Safe to run again.
-#    Do this before any claim reaches the exclusions stage: it reads the catalogue uploaded here.
-.venv/bin/python scripts/upload_pds.py --bucket "$($TF output -raw knowledge_bucket)" --pds-id CLA-HOME-2024 pds-corpus/CLA-HOME-2024
+# 2. Upload each PDS's Markdown, in the folder for its product, named by the pds_id the policies use.
+#    Ingestion builds its bundle, catalogue and conditions; claims on it wait in precheck until it is READY.
+aws s3 cp path/to/CLA-HOME-2027.md "s3://$($TF output -raw pds_sources_bucket)/home/CLA-HOME-2027.md"
+aws dynamodb get-item --table-name "$($TF output -raw pds_table)" --key '{"pds_id": {"S": "CLA-HOME-2027"}}'
 
 # 3. Upload claim folders (a folder of claim folders works too). expected.json is never uploaded.
 .venv/bin/python scripts/upload_claims.py --bucket "$($TF output -raw inbox_bucket)" path/to/claims/
@@ -276,9 +296,23 @@ aws logs tail "/aws/lambda/insurance-claims-workflow-dev-intake" --follow
 
 Add `--dry-run` to the upload script to see the upload order without uploading.
 
-`upload_pds.py` also builds the PDS's exclusion catalogue and uploads it as `derived/exclusions.json`.
-Running it again on a PDS already in the bucket adds the catalogue and skips every other file. The
-catalogue is copied by code, so a PDS must be laid out as CLA-HOME-2024 is:
+## How a PDS is ingested
+
+Uploading `home/<pds_id>.md` to the PDS sources bucket starts two Lambdas, each testable on its own:
+
+1. **pds_bundler** checks the Markdown is laid out as a home PDS (title, effective date, summary,
+   sections 1 to 12, a `**Term** means` glossary), asks the model once for a one-sentence description of
+   every concept (`home_prompt.md`), and builds the OKF bundle in code: the PDS text is copied line for
+   line, with only links and a source footnote added, and a check proves it. The bundle goes to the
+   knowledge bucket, the exclusion catalogue (built by code from the bundle) to the derived bucket, and
+   the PDS becomes BUNDLED. A PDS that fails a check is FAILED with its problems; upload a fixed file to
+   the same key to start again. Motor is refused until it has its own template.
+2. **pds_conditions**, started by the pds table's stream, splits every exclusion into the groups,
+   conditions and exceptions the exclusions agent judges, one model call each, several at a time. Each
+   split is checked in code and saved as it arrives; when all are clean they are published as
+   `conditions.json` and the PDS becomes READY.
+
+The catalogue relies on the bundle's layout:
 
 - each Insured Event file has frontmatter `type: "Insured Event"` and `x-claurich-clause`, with its
   exclusions under a `####` heading containing "Exclusion" and its waiting period under one containing
@@ -286,9 +320,9 @@ catalogue is copied by code, so a PDS must be laid out as CLA-HOME-2024 is:
 - each General Exclusion is its own file, with `type: "General Exclusion"`;
 - defined terms are files with `type: "Defined Term"`, linked from the wording.
 
-A cover with no exclusions heading is printed and listed under `covers_without_exclusions`. Some covers
-have none (4.5 Earthquake); for a PDS laid out differently, the list shows which covers to check. An
-LLM fallback for such a PDS is not built.
+`scripts/pds_to_okf.py` builds or checks a bundle locally from a full config, and
+`scripts/exclusion_conditions.py` splits a few exclusions locally; both run the Lambdas' code.
+CLA-HOME-2024 was published before ingestion existed; `scripts/adopt_pds.py` registered it as READY.
 
 ## See a claim's journey
 
@@ -309,8 +343,8 @@ sample-data `claims` folder if yours is not next to this repository.
 
 ## Tearing down
 
-The knowledge bucket refuses deletes by policy. To remove it, first delete its bucket policy, then empty
-and delete it.
+The knowledge and derived buckets refuse deletes by policy. To remove one, first delete its bucket policy,
+then empty and delete it.
 
 Evidence objects are locked for `evidence_retention_days` (1 day in dev). The evidence bucket cannot be
 deleted until every locked object's retention has passed, or until an administrator removes the objects

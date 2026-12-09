@@ -22,6 +22,7 @@ def _get_deps() -> PrecheckDeps:
             s3=boto3.client("s3"),
             claims=dynamodb.Table(os.environ["CLAIMS_TABLE"]),
             policies=dynamodb.Table(os.environ["POLICIES_TABLE"]),
+            pds=dynamodb.Table(os.environ["PDS_TABLE"]),
         )
     return _deps
 

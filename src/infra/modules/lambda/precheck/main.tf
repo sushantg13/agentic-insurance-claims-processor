@@ -22,6 +22,7 @@ resource "aws_lambda_function" "this" {
     variables = {
       CLAIMS_TABLE   = var.claims_table.name
       POLICIES_TABLE = var.policies_table.name
+      PDS_TABLE      = var.pds_table.name
     }
   }
 
@@ -99,5 +100,12 @@ data "aws_iam_policy_document" "permissions" {
     sid       = "ReadPolicies"
     actions   = ["dynamodb:GetItem"]
     resources = [var.policies_table.arn]
+  }
+
+  # A claim goes on only if its PDS is READY.
+  statement {
+    sid       = "ReadPdsStatus"
+    actions   = ["dynamodb:GetItem"]
+    resources = [var.pds_table.arn]
   }
 }

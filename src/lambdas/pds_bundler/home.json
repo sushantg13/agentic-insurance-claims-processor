@@ -1,0 +1,82 @@
+{
+  "product": "home",
+  "sections": {
+    "1": {
+      "dir": "about",
+      "type": "PDS Information",
+      "description": "Information about the PDS, Claurich, customer care, privacy and complaints."
+    },
+    "2": {
+      "dir": "important-things",
+      "type": "Policy Terms",
+      "description": "Policy terms that affect every claim: disclosure duties, who is insured, term, Sum Insured, Waiting Periods, Premium, cancellation and Excess."
+    },
+    "3": {
+      "dir": "what-is-insured",
+      "type": "Insured Property",
+      "description": "What counts as the Home and as Contents, with the limits that apply to each."
+    },
+    "4": {
+      "dir": "insured-events",
+      "type": "Insured Event",
+      "description": "The twelve Insured Events, each with its own exclusions, Waiting Period and Specific Limits."
+    },
+    "5": {
+      "dir": "legal-liability",
+      "type": "Legal Liability Cover",
+      "description": "Legal Liability cover for death, bodily injury or damage to other people's property."
+    },
+    "6": {
+      "dir": "additional-benefits",
+      "type": "Additional Benefit",
+      "description": "Additional Benefits that are available when a claim is covered."
+    },
+    "7": {
+      "dir": "optional-covers",
+      "type": "Optional Cover",
+      "description": "Optional Covers that apply only if selected and shown on the Certificate of Insurance."
+    },
+    "8": {
+      "dir": "general-exclusions",
+      "type": "General Exclusion",
+      "description": "The 44 General Exclusions that apply in addition to every cover's own exclusions."
+    },
+    "9": {
+      "dir": "claims",
+      "type": "Claims Process",
+      "description": "How claims are made, assessed and settled, with worked payment examples."
+    },
+    "10": {
+      "dir": "glossary",
+      "type": "Defined Term",
+      "description": "Defined terms, one concept per term; capitalised defined terms elsewhere in the PDS link here."
+    },
+    "11": {
+      "dir": "policyholder-terms",
+      "type": "Policyholder Terms",
+      "description": "The terms of being a registered Claurich policyholder."
+    },
+    "12": {
+      "dir": "contact",
+      "type": "Contact Details",
+      "description": "Claurich contact details for claims, enquiries, complaints and fraud reports."
+    }
+  },
+  "skip_terms": [
+    "We, our, us, Claurich",
+    "You, your",
+    "PDS"
+  ],
+  "term_aliases": {
+    "Sums Insured": "Sum Insured",
+    "Specific Limit": "Specific Limits",
+    "Intentional Damage": "Malicious Damage",
+    "Violent or Forcible Entry": "Violent and Forcible Entry",
+    "Guest": "Guest or Visitor",
+    "Guests": "Guest or Visitor"
+  },
+  "protect_phrases": [
+    "Claurich Home and Contents Insurance",
+    "Home & Contents Policy"
+  ]
+}

@@ -11,7 +11,7 @@ from exclusions.process import ExclusionsDeps, RunOutcome, check_exclusions
 
 AT = datetime(2026, 12, 8, 1, 2, 3, tzinfo=timezone.utc)
 CLAIM_ID = "CLM-2025-000108"
-KNOWLEDGE = "test-knowledge"
+DERIVED = "test-derived"
 CATALOGUE = {
     "exclusions": [
         {"id": "4.1.2-b1", "cover": "4.1", "text": "caused by scorching;", "terms": []},
@@ -45,8 +45,8 @@ ANSWERS = {
 
 @pytest.fixture
 def covered(aws):
-    aws.s3.create_bucket(Bucket=KNOWLEDGE, CreateBucketConfiguration={"LocationConstraint": REGION})
-    aws.s3.put_object(Bucket=KNOWLEDGE, Key="CLA-HOME-2024/derived/exclusions.json", Body=json.dumps(CATALOGUE))
+    aws.s3.create_bucket(Bucket=DERIVED, CreateBucketConfiguration={"LocationConstraint": REGION})
+    aws.s3.put_object(Bucket=DERIVED, Key="CLA-HOME-2024/exclusions.json", Body=json.dumps(CATALOGUE))
     aws.s3.put_object(
         Bucket=EVIDENCE, Key=f"claims/{CLAIM_ID}/claim.json", Body=json.dumps(CLAIM), ChecksumAlgorithm="SHA256"
     )
@@ -68,7 +68,7 @@ def deps(aws, ask_jev):
         s3=aws.s3,
         claims=aws.claims,
         evidence_bucket=EVIDENCE,
-        knowledge_bucket=KNOWLEDGE,
+        derived_bucket=DERIVED,
         ask_jev=ask_jev,
         now=lambda: AT,
     )

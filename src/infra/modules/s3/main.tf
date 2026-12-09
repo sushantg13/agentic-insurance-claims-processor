@@ -123,16 +123,92 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "knowledge" {
 
 resource "aws_s3_bucket_policy" "knowledge" {
   bucket     = aws_s3_bucket.knowledge.id
-  policy     = data.aws_iam_policy_document.knowledge.json
+  policy     = data.aws_iam_policy_document.write_once["knowledge"].json
   depends_on = [aws_s3_bucket_public_access_block.knowledge]
 }
 
-data "aws_iam_policy_document" "knowledge" {
+# PDS sources: a sensei uploads a PDS's Markdown here as <product>/<pds_id>.md, which starts the
+# pds_bundler Lambda. Kept, with every version, as the source each bundle's hash points back to;
+# a fixed file uploaded under the same key becomes a new version.
+resource "aws_s3_bucket" "pds_sources" {
+  bucket = "${var.prefix}-pds-sources-${var.account_id}"
+}
+
+resource "aws_s3_bucket_versioning" "pds_sources" {
+  bucket = aws_s3_bucket.pds_sources.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "pds_sources" {
+  bucket                  = aws_s3_bucket.pds_sources.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "pds_sources" {
+  bucket = aws_s3_bucket.pds_sources.id
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "pds_sources" {
+  bucket     = aws_s3_bucket.pds_sources.id
+  policy     = data.aws_iam_policy_document.tls_only["pds_sources"].json
+  depends_on = [aws_s3_bucket_public_access_block.pds_sources]
+}
+
+# Derived: files made from each PDS by the ingestion stages, outside its OKF bundle:
+# <pds_id>/exclusions.json from the bundler, <pds_id>/conditions.json from the conditions stage.
+# Written once, like the knowledge bucket. The coverage agent has no access to it.
+resource "aws_s3_bucket" "derived" {
+  bucket = "${var.prefix}-derived-${var.account_id}"
+}
+
+resource "aws_s3_bucket_public_access_block" "derived" {
+  bucket                  = aws_s3_bucket.derived.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "derived" {
+  bucket = aws_s3_bucket.derived.id
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "derived" {
+  bucket     = aws_s3_bucket.derived.id
+  policy     = data.aws_iam_policy_document.write_once["derived"].json
+  depends_on = [aws_s3_bucket_public_access_block.derived]
+}
+
+# Knowledge and derived files are written once and never changed or deleted.
+data "aws_iam_policy_document" "write_once" {
+  for_each = {
+    knowledge = aws_s3_bucket.knowledge.arn
+    derived   = aws_s3_bucket.derived.arn
+  }
+
   statement {
     sid       = "DenyInsecureTransport"
     effect    = "Deny"
     actions   = ["s3:*"]
-    resources = [aws_s3_bucket.knowledge.arn, "${aws_s3_bucket.knowledge.arn}/*"]
+    resources = [each.value, "${each.value}/*"]
 
     principals {
       type        = "*"
@@ -152,7 +228,7 @@ data "aws_iam_policy_document" "knowledge" {
     sid       = "DenyOverwrites"
     effect    = "Deny"
     actions   = ["s3:PutObject"]
-    resources = ["${aws_s3_bucket.knowledge.arn}/*"]
+    resources = ["${each.value}/*"]
 
     principals {
       type        = "*"
@@ -170,7 +246,7 @@ data "aws_iam_policy_document" "knowledge" {
     sid       = "DenyDeletes"
     effect    = "Deny"
     actions   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
-    resources = ["${aws_s3_bucket.knowledge.arn}/*"]
+    resources = ["${each.value}/*"]
 
     principals {
       type        = "*"
@@ -179,12 +255,13 @@ data "aws_iam_policy_document" "knowledge" {
   }
 }
 
-# Both buckets refuse any request that does not use TLS. The knowledge bucket
-# has the same statement in its own policy above.
+# These buckets refuse any request that does not use TLS. The knowledge and derived
+# buckets have the same statement in their own policy above.
 data "aws_iam_policy_document" "tls_only" {
   for_each = {
-    inbox    = aws_s3_bucket.inbox.arn
-    evidence = aws_s3_bucket.evidence.arn
+    inbox       = aws_s3_bucket.inbox.arn
+    evidence    = aws_s3_bucket.evidence.arn
+    pds_sources = aws_s3_bucket.pds_sources.arn
   }
 
   statement {

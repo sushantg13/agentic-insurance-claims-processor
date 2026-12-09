@@ -2,8 +2,8 @@
 
 Jev screened every exclusion of the claim's cover in one request and stored a band for each. The
 ones it banded LIKELY or UNSURE are judged here; DISMISSED ones are not. Each is split into
-conditions once per PDS (scripts/exclusion_conditions.py, uploaded as derived/conditions/vN.json;
-the highest N is read, and the version used is recorded);
+conditions once per PDS when the PDS is ingested (the pds_conditions Lambda, which publishes
+<pds_id>/conditions.json to the derived bucket beside the catalogue; the key used is recorded);
 judge.py judges the conditions one call each, and verdict.py the exceptions and the verdict.
 
 The result moves the claim from EXCLUSIONS_SCREENED to EXCLUSIONS_JUDGED in one conditional write,
@@ -20,7 +20,6 @@ attempt the claim waits in the dead-letter queue, still EXCLUSIONS_SCREENED.
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
@@ -34,14 +33,13 @@ from shared.log import log
 
 STATUS_EXCLUSIONS_SCREENED = "EXCLUSIONS_SCREENED"
 STATUS_EXCLUSIONS_JUDGED = "EXCLUSIONS_JUDGED"
-CATALOGUE = "derived/exclusions.json"
-CONDITIONS = "derived/conditions/"
-VERSION = re.compile(r"v(\d+)\.json")
+CATALOGUE = "exclusions.json"
+CONDITIONS = "conditions.json"
 DISMISSED = "DISMISSED"
 
 
 class NoConditions(Exception):
-    """No version of the PDS's conditions has been uploaded."""
+    """The PDS's conditions have not been published: its ingestion has not finished."""
 
 
 class RunOutcome(str, Enum):
@@ -57,7 +55,7 @@ class AgentDeps:
     s3: Any
     claims: Any
     evidence_bucket: str
-    knowledge_bucket: str
+    derived_bucket: str
     ask: Callable[[str], dict]
     model: str
     now: Callable[[], datetime] = field(default=lambda: datetime.now(timezone.utc))
@@ -74,8 +72,8 @@ def judge_claim(claim_id: str, deps: AgentDeps) -> RunOutcome:
 
     pds_id = item["coverage"]["pds_id"]
     catalogue = _read_json(deps, f"{pds_id}/{CATALOGUE}")
-    conditions_key = _newest_conditions(deps, pds_id)
-    conditions = _read_json(deps, conditions_key)
+    conditions_key = f"{pds_id}/{CONDITIONS}"
+    conditions = _read_conditions(deps, conditions_key)
     entries = {entry["id"]: entry for entry in catalogue["exclusions"]}
     facts = fact_ids(item["facts"]["facts"])
     cover = cover_fact(item["coverage"])
@@ -146,22 +144,17 @@ def judge_claim(claim_id: str, deps: AgentDeps) -> RunOutcome:
     return RunOutcome.DONE
 
 
-def _newest_conditions(deps: AgentDeps, pds_id: str) -> str:
-    """The key of the highest version: a published version never changes, a fix is uploaded as the next."""
-    prefix = f"{pds_id}/{CONDITIONS}"
-    versions = []
-    for page in deps.s3.get_paginator("list_objects_v2").paginate(Bucket=deps.knowledge_bucket, Prefix=prefix):
-        for found in page.get("Contents", []):
-            match = VERSION.fullmatch(found["Key"].removeprefix(prefix))
-            if match:
-                versions.append((int(match.group(1)), found["Key"]))
-    if not versions:
-        raise NoConditions(f"no {prefix}vN.json in {deps.knowledge_bucket}")
-    return max(versions)[1]
+def _read_conditions(deps: AgentDeps, key: str) -> dict:
+    try:
+        return _read_json(deps, key)
+    except ClientError as err:
+        if err.response["Error"]["Code"] != "NoSuchKey":
+            raise
+        raise NoConditions(f"no {key} in {deps.derived_bucket}") from None
 
 
 def _read_json(deps: AgentDeps, key: str) -> dict:
-    return json.loads(deps.s3.get_object(Bucket=deps.knowledge_bucket, Key=key)["Body"].read())
+    return json.loads(deps.s3.get_object(Bucket=deps.derived_bucket, Key=key)["Body"].read())
 
 
 def _store_trace(deps: AgentDeps, claim_id: str, at: datetime, trace: dict) -> str:

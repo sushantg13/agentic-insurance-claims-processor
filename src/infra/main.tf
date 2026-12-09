@@ -8,9 +8,9 @@ locals {
   prefix     = "${var.project}-${var.env}"
 
   # Each Lambda ships only its own folder in src/lambdas, plus the shared folder.
-  # Markdown files are included because the fact extractor's and exclusions agent's prompts are.
+  # Markdown files are included because the prompts are, and JSON because the PDS bundler's product templates are.
   lambdas_dir = "${path.module}/../lambdas"
-  lambdas     = ["intake", "precheck", "screen", "fact_extractor", "coverage", "exclusions", "exclusions_agent", "worker"]
+  lambdas     = ["intake", "precheck", "screen", "fact_extractor", "coverage", "exclusions", "exclusions_agent", "worker", "pds_bundler", "pds_conditions"]
 
   packages = {
     for name in local.lambdas : name => {
@@ -27,7 +27,7 @@ data "archive_file" "lambda" {
   output_path = "${path.module}/.build/${each.key}.zip"
 
   dynamic "source" {
-    for_each = fileset(local.lambdas_dir, "{${each.key},shared}/*.{py,md}")
+    for_each = fileset(local.lambdas_dir, "{${each.key},shared}/*.{py,md,json}")
     content {
       content  = file("${local.lambdas_dir}/${source.value}")
       filename = source.value
@@ -91,6 +91,7 @@ module "sqs" {
   exclusions_visibility_timeout_seconds       = var.exclusions_timeout_seconds * 6
   exclusions_agent_visibility_timeout_seconds = var.exclusions_agent_timeout_seconds * 6
   assessment_visibility_timeout_seconds       = var.worker_timeout_seconds * 6
+  pds_conditions_visibility_timeout_seconds   = var.pds_conditions_timeout_seconds * 6
   max_receive_count                           = var.max_receive_count
 }
 
@@ -130,7 +131,7 @@ module "precheck_pipe" {
     eventName = ["INSERT"]
     dynamodb  = { NewImage = { status = { S = ["RECEIVED"] } } }
   }
-  claims_stream_arn     = module.dynamodb.claims_table.stream_arn
+  stream_arn            = module.dynamodb.claims_table.stream_arn
   target_queue_arn      = module.sqs.precheck.arn
   dead_letter_queue_arn = module.sqs.pipe_dlq.arn
 }
@@ -146,6 +147,7 @@ module "precheck_lambda" {
   evidence_bucket    = module.s3.evidence_bucket
   claims_table       = module.dynamodb.claims_table
   policies_table     = module.dynamodb.policies_table
+  pds_table          = module.dynamodb.pds_table
   precheck_queue_arn = module.sqs.precheck.arn
 }
 
@@ -164,7 +166,7 @@ module "screen_pipe" {
     eventName = ["MODIFY"]
     dynamodb  = { NewImage = { status = { S = ["PRECHECKED"] } } }
   }
-  claims_stream_arn     = module.dynamodb.claims_table.stream_arn
+  stream_arn            = module.dynamodb.claims_table.stream_arn
   target_queue_arn      = module.sqs.screen.arn
   dead_letter_queue_arn = module.sqs.pipe_dlq.arn
 }
@@ -197,7 +199,7 @@ module "fact_extractor_pipe" {
     eventName = ["MODIFY"]
     dynamodb  = { NewImage = { status = { S = ["SCREENED"] } } }
   }
-  claims_stream_arn     = module.dynamodb.claims_table.stream_arn
+  stream_arn            = module.dynamodb.claims_table.stream_arn
   target_queue_arn      = module.sqs.fact_extractor.arn
   dead_letter_queue_arn = module.sqs.pipe_dlq.arn
 }
@@ -230,7 +232,7 @@ module "coverage_pipe" {
     eventName = ["MODIFY"]
     dynamodb  = { NewImage = { status = { S = ["EXTRACTED"] } } }
   }
-  claims_stream_arn     = module.dynamodb.claims_table.stream_arn
+  stream_arn            = module.dynamodb.claims_table.stream_arn
   target_queue_arn      = module.sqs.coverage.arn
   dead_letter_queue_arn = module.sqs.pipe_dlq.arn
 }
@@ -264,7 +266,7 @@ module "exclusions_pipe" {
     eventName = ["MODIFY"]
     dynamodb  = { NewImage = { status = { S = ["COVERED"] } } }
   }
-  claims_stream_arn     = module.dynamodb.claims_table.stream_arn
+  stream_arn            = module.dynamodb.claims_table.stream_arn
   target_queue_arn      = module.sqs.exclusions.arn
   dead_letter_queue_arn = module.sqs.pipe_dlq.arn
 }
@@ -280,7 +282,7 @@ module "exclusions_lambda" {
   log_retention_days   = var.log_retention_days
   max_concurrency      = var.exclusions_max_concurrency
   evidence_bucket      = module.s3.evidence_bucket
-  knowledge_bucket     = module.s3.knowledge_bucket
+  derived_bucket       = module.s3.derived_bucket
   claims_table         = module.dynamodb.claims_table
   exclusions_queue_arn = module.sqs.exclusions.arn
 }
@@ -296,7 +298,7 @@ module "exclusions_agent_pipe" {
     eventName = ["MODIFY"]
     dynamodb  = { NewImage = { status = { S = ["EXCLUSIONS_SCREENED"] } } }
   }
-  claims_stream_arn     = module.dynamodb.claims_table.stream_arn
+  stream_arn            = module.dynamodb.claims_table.stream_arn
   target_queue_arn      = module.sqs.exclusions_agent.arn
   dead_letter_queue_arn = module.sqs.pipe_dlq.arn
 }
@@ -313,7 +315,7 @@ module "exclusions_agent_lambda" {
   log_retention_days         = var.log_retention_days
   max_concurrency            = var.exclusions_agent_max_concurrency
   evidence_bucket            = module.s3.evidence_bucket
-  knowledge_bucket           = module.s3.knowledge_bucket
+  derived_bucket             = module.s3.derived_bucket
   claims_table               = module.dynamodb.claims_table
   exclusions_agent_queue_arn = module.sqs.exclusions_agent.arn
 }
@@ -330,7 +332,7 @@ module "assessment_pipe" {
     eventName = ["MODIFY"]
     dynamodb  = { NewImage = { status = { S = ["EXCLUSIONS_JUDGED", "NO_COVER", "NEEDS_REVIEW"] } } }
   }
-  claims_stream_arn     = module.dynamodb.claims_table.stream_arn
+  stream_arn            = module.dynamodb.claims_table.stream_arn
   target_queue_arn      = module.sqs.assessment.arn
   dead_letter_queue_arn = module.sqs.pipe_dlq.arn
 }
@@ -345,6 +347,63 @@ module "worker_lambda" {
   max_concurrency      = var.worker_max_concurrency
   claims_table         = module.dynamodb.claims_table
   assessment_queue_arn = module.sqs.assessment.arn
+}
+
+# PDS ingestion, once per PDS and apart from the claims flow. A sensei uploads a PDS's Markdown
+# to the PDS sources bucket as <product>/<pds_id>.md:
+#   upload -> pds_bundler Lambda -> OKF bundle in the knowledge bucket, exclusion catalogue in the
+#   derived bucket, the PDS BUNDLED in the pds table.
+#   BUNDLED (pds table update) -> pds conditions queue -> pds_conditions Lambda -> conditions in the
+#   derived bucket, the PDS READY.
+module "pds_bundler_lambda" {
+  source = "./modules/lambda/pds_bundler"
+
+  prefix               = local.prefix
+  account_id           = local.account_id
+  package              = local.packages["pds_bundler"]
+  anthropic_layer_arn  = aws_lambda_layer_version.anthropic.arn
+  anthropic_secret_arn = data.aws_secretsmanager_secret.anthropic.arn
+  anthropic_model_id   = var.pds_model_id
+  timeout_seconds      = var.pds_bundler_timeout_seconds
+  log_retention_days   = var.log_retention_days
+  pds_sources_bucket   = module.s3.pds_sources_bucket
+  knowledge_bucket     = module.s3.knowledge_bucket
+  derived_bucket       = module.s3.derived_bucket
+  pds_table            = module.dynamodb.pds_table
+  failure_queue_arn    = module.sqs.pds_bundler_failures.arn
+}
+
+# Only the update that sets BUNDLED matches; the conditions stage writes the item only to finish it.
+module "pds_conditions_pipe" {
+  source = "./modules/eventbridge_pipe"
+
+  prefix      = local.prefix
+  account_id  = local.account_id
+  name        = "pds-to-conditions"
+  description = "Bundled PDSs to the conditions queue"
+  filter_pattern = {
+    eventName = ["MODIFY"]
+    dynamodb  = { NewImage = { status = { S = ["BUNDLED"] } } }
+  }
+  stream_arn            = module.dynamodb.pds_table.stream_arn
+  key                   = "pds_id"
+  target_queue_arn      = module.sqs.pds_conditions.arn
+  dead_letter_queue_arn = module.sqs.pipe_dlq.arn
+}
+
+module "pds_conditions_lambda" {
+  source = "./modules/lambda/pds_conditions"
+
+  prefix                   = local.prefix
+  package                  = local.packages["pds_conditions"]
+  anthropic_layer_arn      = aws_lambda_layer_version.anthropic.arn
+  anthropic_secret_arn     = data.aws_secretsmanager_secret.anthropic.arn
+  anthropic_model_id       = var.pds_model_id
+  timeout_seconds          = var.pds_conditions_timeout_seconds
+  log_retention_days       = var.log_retention_days
+  derived_bucket           = module.s3.derived_bucket
+  pds_table                = module.dynamodb.pds_table
+  pds_conditions_queue_arn = module.sqs.pds_conditions.arn
 }
 
 # The modules were renamed after first apply. These blocks tell Terraform the

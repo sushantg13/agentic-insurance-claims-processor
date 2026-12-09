@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from conftest import CLAIMS_TABLE, POLICIES_TABLE, make_claim, run_intake, upload_claim
+from conftest import CLAIMS_TABLE, PDS_TABLE, POLICIES_TABLE, make_claim, run_intake, upload_claim
 
 from precheck import handler as precheck_handler
 from precheck.checks import Outcome, Result, run_checks
@@ -188,7 +188,7 @@ def lodged(aws):
 
 
 def deps(aws):
-    return PrecheckDeps(s3=aws.s3, claims=aws.claims, policies=aws.policies, now=aws.deps.now)
+    return PrecheckDeps(s3=aws.s3, claims=aws.claims, policies=aws.policies, pds=aws.pds, now=aws.deps.now)
 
 
 def stored(aws, claim_id="CLM-2026-000101"):
@@ -246,6 +246,7 @@ def test_unknown_claim_is_not_created(aws):
 def test_handler_reports_only_failed_messages(lodged, monkeypatch):
     monkeypatch.setenv("CLAIMS_TABLE", CLAIMS_TABLE)
     monkeypatch.setenv("POLICIES_TABLE", POLICIES_TABLE)
+    monkeypatch.setenv("PDS_TABLE", PDS_TABLE)
     monkeypatch.setattr(precheck_handler, "_deps", None)
     event = {
         "Records": [
@@ -256,3 +257,33 @@ def test_handler_reports_only_failed_messages(lodged, monkeypatch):
 
     assert precheck_handler.handler(event, None) == {"batchItemFailures": [{"itemIdentifier": "bad"}]}
     assert stored(lodged)["status"] == "PRECHECKED"
+
+
+def test_a_claim_on_a_pds_whose_ingestion_has_not_finished_needs_review(lodged):
+    lodged.pds.put_item(Item={"pds_id": "CLA-HOME-2024", "product": "home", "status": "BUNDLED"})
+
+    precheck_claim("CLM-2026-000101", deps(lodged))
+
+    item = stored(lodged)
+    assert item["status"] == "NEEDS_REVIEW"
+    assert item["precheck"]["checks"][-1] == {
+        "name": "pds_ready", "result": "FAIL",
+        "detail": "CLA-HOME-2024 is BUNDLED, not READY: its ingestion has not finished",
+    }
+
+
+def test_a_claim_on_a_pds_never_ingested_needs_review(lodged):
+    lodged.pds.delete_item(Key={"pds_id": "CLA-HOME-2024"})
+
+    precheck_claim("CLM-2026-000101", deps(lodged))
+
+    item = stored(lodged)
+    assert item["status"] == "NEEDS_REVIEW"
+    assert item["precheck"]["checks"][-1]["detail"] == "CLA-HOME-2024 has not been ingested"
+
+
+def test_a_ready_pds_is_recorded_as_checked(lodged):
+    precheck_claim("CLM-2026-000101", deps(lodged))
+
+    checks = {c["name"]: c for c in stored(lodged)["precheck"]["checks"]}
+    assert checks["pds_ready"] == {"name": "pds_ready", "result": "PASS", "detail": "CLA-HOME-2024 is ingested and READY"}

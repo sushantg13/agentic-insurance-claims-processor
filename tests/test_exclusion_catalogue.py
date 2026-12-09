@@ -1,6 +1,6 @@
 import pytest
 
-from exclusion_catalogue import build
+from pds_bundler.catalogue import build
 
 FIRE = """---
 type: "Insured Event"

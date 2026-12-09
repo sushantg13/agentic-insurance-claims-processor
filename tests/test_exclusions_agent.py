@@ -11,7 +11,7 @@ from exclusions_agent.verdict import assess_exclusion, cover_fact
 
 AT = datetime(2026, 12, 8, 1, 2, 3, tzinfo=timezone.utc)
 CLAIM_ID = "CLM-2026-000103"
-KNOWLEDGE = "test-knowledge"
+DERIVED = "test-derived"
 COVERAGE = {"pds_id": "CLA-HOME-2024", "clause": "4.1", "title": "Fire", "reason": "A fire.", "citations": []}
 FACTS = fact_ids([{"fact": "A cigarette scorched the carpet."}, {"fact": "There was no fire."}])
 COVER = cover_fact(COVERAGE)
@@ -127,11 +127,9 @@ SCREEN = {
 
 @pytest.fixture
 def screened(aws):
-    aws.s3.create_bucket(Bucket=KNOWLEDGE, CreateBucketConfiguration={"LocationConstraint": REGION})
-    aws.s3.put_object(Bucket=KNOWLEDGE, Key="CLA-HOME-2024/derived/exclusions.json", Body=json.dumps(CATALOGUE))
-    # v1 is an older version: the agent reads the highest, v2.
-    aws.s3.put_object(Bucket=KNOWLEDGE, Key="CLA-HOME-2024/derived/conditions/v1.json", Body=json.dumps({}))
-    aws.s3.put_object(Bucket=KNOWLEDGE, Key="CLA-HOME-2024/derived/conditions/v2.json", Body=json.dumps(CONDITIONS))
+    aws.s3.create_bucket(Bucket=DERIVED, CreateBucketConfiguration={"LocationConstraint": REGION})
+    aws.s3.put_object(Bucket=DERIVED, Key="CLA-HOME-2024/exclusions.json", Body=json.dumps(CATALOGUE))
+    aws.s3.put_object(Bucket=DERIVED, Key="CLA-HOME-2024/conditions.json", Body=json.dumps(CONDITIONS))
     aws.claims.put_item(
         Item={
             "claim_id": CLAIM_ID,
@@ -149,7 +147,7 @@ def deps(aws, ask):
         s3=aws.s3,
         claims=aws.claims,
         evidence_bucket=EVIDENCE,
-        knowledge_bucket=KNOWLEDGE,
+        derived_bucket=DERIVED,
         ask=ask,
         model="model",
         now=lambda: AT,
@@ -174,7 +172,7 @@ def test_the_flagged_exclusions_are_judged_and_the_claim_moves_on(screened):
     # 8.12 has no conditions in the file, so a person looks at it.
     assert verdicts["8.12"]["verdict"] == "unresolved"
     assert stored["exclusion_verdicts"]["calls"] == 2
-    assert stored["exclusion_verdicts"]["conditions"] == "CLA-HOME-2024/derived/conditions/v2.json"
+    assert stored["exclusion_verdicts"]["conditions"] == "CLA-HOME-2024/conditions.json"
     assert stored["exclusion_verdicts"]["cover"] == cover_fact(COVERAGE)["fact"]
 
 
@@ -189,9 +187,8 @@ def test_every_call_goes_to_the_evidence_bucket(screened):
     assert key == f"claims/{CLAIM_ID}/assessment/exclusions-agent-20261208T010203000000Z.json"
 
 
-def test_with_no_conditions_uploaded_the_error_is_raised_and_the_claim_stays_screened(screened):
-    for version in ("v1.json", "v2.json"):
-        screened.s3.delete_object(Bucket=KNOWLEDGE, Key=f"CLA-HOME-2024/derived/conditions/{version}")
+def test_with_no_conditions_published_the_error_is_raised_and_the_claim_stays_screened(screened):
+    screened.s3.delete_object(Bucket=DERIVED, Key="CLA-HOME-2024/conditions.json")
 
     with pytest.raises(NoConditions):
         judge_claim(CLAIM_ID, deps(screened, answers({})))

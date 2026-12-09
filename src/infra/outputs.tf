@@ -9,8 +9,22 @@ output "evidence_bucket" {
 }
 
 output "knowledge_bucket" {
-  description = "Upload each PDS's OKF bundle here with scripts/upload_pds.py."
+  description = "Each PDS's OKF bundle, published by PDS ingestion."
   value       = module.s3.knowledge_bucket.id
+}
+
+output "pds_sources_bucket" {
+  description = "Upload a PDS's Markdown here as <product>/<pds_id>.md, such as home/CLA-HOME-2027.md."
+  value       = module.s3.pds_sources_bucket.id
+}
+
+output "derived_bucket" {
+  description = "Each PDS's exclusion catalogue and conditions, made by the ingestion stages."
+  value       = module.s3.derived_bucket.id
+}
+
+output "pds_table" {
+  value = module.dynamodb.pds_table.name
 }
 
 output "claims_table" {
@@ -64,6 +78,8 @@ output "dead_letter_queue_urls" {
     assessment       = module.sqs.assessment_dlq.url
     intake_failures  = module.sqs.intake_failures.url
     pipe             = module.sqs.pipe_dlq.url
+    pds_bundler      = module.sqs.pds_bundler_failures.url
+    pds_conditions   = module.sqs.pds_conditions_dlq.url
   }
 }
 
@@ -77,5 +93,7 @@ output "log_groups" {
     exclusions       = module.exclusions_lambda.log_group
     exclusions_agent = module.exclusions_agent_lambda.log_group
     worker           = module.worker_lambda.log_group
+    pds_bundler      = module.pds_bundler_lambda.log_group
+    pds_conditions   = module.pds_conditions_lambda.log_group
   }
 }
