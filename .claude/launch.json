@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "claims-ui",
+      "runtimeExecutable": "scripts/ui.sh",
+      "runtimeArgs": [],
+      "port": 5174
+    }
+  ]
+}
