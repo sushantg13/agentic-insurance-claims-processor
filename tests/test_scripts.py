@@ -67,3 +67,11 @@ def test_conditions_are_uploaded_only_when_every_exclusion_has_a_clean_split():
     assert check(catalogue, {**clean, "8.16": {"groups": [], "problems": ["group 1: no conditions"]}}) == [
         "8.16: group 1: no conditions"
     ]
+
+
+def test_each_conditions_upload_is_the_next_version():
+    from upload_conditions import next_version
+
+    assert next_version([]) == "v1.json"
+    assert next_version(["v1.json", "v2.json", "notes.txt"]) == "v3.json"
+    assert next_version(["v9.json", "v10.json"]) == "v11.json"  # by number, not by text

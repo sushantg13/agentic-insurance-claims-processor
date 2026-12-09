@@ -95,6 +95,18 @@ data "aws_iam_policy_document" "permissions" {
     resources = ["${var.knowledge_bucket.arn}/*/derived/*"]
   }
 
+  # Listing finds the newest conditions version, derived/conditions/vN.json. Listing only that folder.
+  statement {
+    sid       = "ListConditionVersions"
+    actions   = ["s3:ListBucket"]
+    resources = [var.knowledge_bucket.arn]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["*/derived/conditions/"]
+    }
+  }
+
   statement {
     sid       = "WriteTrace"
     actions   = ["s3:PutObject"]
