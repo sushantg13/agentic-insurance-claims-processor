@@ -6,7 +6,7 @@ from conftest import EVIDENCE, REGION
 
 from exclusions_agent import handler
 from exclusions_agent.judge import fact_ids
-from exclusions_agent.process import AgentDeps, RunOutcome, judge_claim
+from exclusions_agent.process import AgentDeps, NoConditions, RunOutcome, judge_claim
 from exclusions_agent.verdict import assess_exclusion, cover_fact
 
 AT = datetime(2026, 12, 8, 1, 2, 3, tzinfo=timezone.utc)
@@ -129,7 +129,9 @@ SCREEN = {
 def screened(aws):
     aws.s3.create_bucket(Bucket=KNOWLEDGE, CreateBucketConfiguration={"LocationConstraint": REGION})
     aws.s3.put_object(Bucket=KNOWLEDGE, Key="CLA-HOME-2024/derived/exclusions.json", Body=json.dumps(CATALOGUE))
-    aws.s3.put_object(Bucket=KNOWLEDGE, Key="CLA-HOME-2024/derived/conditions.json", Body=json.dumps(CONDITIONS))
+    # v1 is an older version: the agent reads the highest, v2.
+    aws.s3.put_object(Bucket=KNOWLEDGE, Key="CLA-HOME-2024/derived/conditions/v1.json", Body=json.dumps({}))
+    aws.s3.put_object(Bucket=KNOWLEDGE, Key="CLA-HOME-2024/derived/conditions/v2.json", Body=json.dumps(CONDITIONS))
     aws.claims.put_item(
         Item={
             "claim_id": CLAIM_ID,
@@ -172,6 +174,8 @@ def test_the_flagged_exclusions_are_judged_and_the_claim_moves_on(screened):
     # 8.12 has no conditions in the file, so a person looks at it.
     assert verdicts["8.12"]["verdict"] == "unresolved"
     assert stored["exclusion_verdicts"]["calls"] == 2
+    assert stored["exclusion_verdicts"]["conditions"] == "CLA-HOME-2024/derived/conditions/v2.json"
+    assert stored["exclusion_verdicts"]["cover"] == cover_fact(COVERAGE)["fact"]
 
 
 def test_every_call_goes_to_the_evidence_bucket(screened):
@@ -183,6 +187,15 @@ def test_every_call_goes_to_the_evidence_bucket(screened):
     trace = json.loads(screened.s3.get_object(Bucket=EVIDENCE, Key=key)["Body"].read())
     assert [call["message"] for call in trace["calls"]] == ask.sent
     assert key == f"claims/{CLAIM_ID}/assessment/exclusions-agent-20261208T010203000000Z.json"
+
+
+def test_with_no_conditions_uploaded_the_error_is_raised_and_the_claim_stays_screened(screened):
+    for version in ("v1.json", "v2.json"):
+        screened.s3.delete_object(Bucket=KNOWLEDGE, Key=f"CLA-HOME-2024/derived/conditions/{version}")
+
+    with pytest.raises(NoConditions):
+        judge_claim(CLAIM_ID, deps(screened, answers({})))
+    assert item(screened)["status"] == "EXCLUSIONS_SCREENED"
 
 
 def test_a_claim_not_screened_is_left_alone(screened):

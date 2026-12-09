@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, type Json } from "../api";
-import { Chip, Failed, FactHoverProvider, Json as JsonView, money, time, useFactHover, useLoad } from "./common";
+import { COVER, Chip, Failed, FactHoverProvider, Json as JsonView, money, time, useFactHover, useLoad } from "./common";
 import { HealthBar } from "./ClaimsList";
 import { OutcomeChip } from "./Key";
 import { Coverage, Decision, ExclusionsAgent, Facts, FileView, Intake, JevScreen, Precheck, Screen } from "./Stages";
@@ -12,7 +12,7 @@ export function ClaimPage({ claimId }: { claimId: string }) {
   const { data: claim, error } = useLoad(() => api.claim(claimId), [claimId], live ? 5000 : 0);
   const { data: expected } = useLoad(() => api.expected(claimId), [claimId]);
   return (
-    <FactHoverProvider>
+    <FactHoverProvider cover={claim?.exclusion_verdicts?.cover}>
       <div className="page">
         <div className="topbar">
           <a href="#/">← Claims</a>
@@ -87,7 +87,7 @@ function AnswerKey({ expected, outcome, status }: { expected: Json; outcome?: st
 }
 
 function FactsPanel({ claim }: { claim: Json }) {
-  const { lit, light } = useFactHover();
+  const { lit, light, cover } = useFactHover();
   const facts: Json[] = claim.facts?.facts ?? [];
   return (
     <div className="card pad side">
@@ -103,6 +103,19 @@ function FactsPanel({ claim }: { claim: Json }) {
           );
         })}
       </div>
+      {cover && (
+        <>
+          <div className="facts-divider">From the pipeline, not the claimant</div>
+          <div className="facts-list">
+            <div className={`cover ${lit === COVER ? "lit" : ""}`} onMouseEnter={() => light(COVER)} onMouseLeave={() => light(null)}>
+              <span className="mono faint">{COVER}</span> {cover}
+              <div className="faint" style={{ fontSize: 12 }}>
+                Found by the coverage stage. The exclusions agent adds it to the facts when judging exceptions.
+              </div>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

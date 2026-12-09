@@ -1,4 +1,4 @@
-"""Upload one PDS's exclusion conditions to the knowledge bucket, as <pds_id>/derived/conditions.json.
+"""Upload one PDS's exclusion conditions to the knowledge bucket, as <pds_id>/derived/conditions/vN.json.
 
 exclusion_conditions.py saves the split of each exclusion to a file a person reviews. Reruns of
 some exclusions can be saved to further files; they are layered in the order given, a later file
@@ -9,13 +9,15 @@ replacing an earlier one's split of the same exclusion. From the repo root:
         pds-corpus/CLA-HOME-2024.conditions.json pds-corpus/CLA-HOME-2024.conditions-rerun.json
 
 Nothing is uploaded unless every exclusion in the catalogue has a split and no split has a problem.
-Like the bundle, the file is uploaded only if none is there yet, so published conditions never change.
+Each upload is the next version, v1, v2 and so on, and the exclusions agent reads the highest. Like the
+bundle, a version is written only if no file has its name yet, so a published version never changes.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -24,7 +26,8 @@ from botocore.exceptions import ClientError
 
 from exclusion_catalogue import build
 
-CONDITIONS = "derived/conditions.json"
+CONDITIONS = "derived/conditions/"
+VERSION = re.compile(r"v(\d+)\.json")
 
 
 def layered(paths: list[Path]) -> dict:
@@ -32,6 +35,12 @@ def layered(paths: list[Path]) -> dict:
     for path in paths:
         splits.update(json.loads(path.read_text()))
     return splits
+
+
+def next_version(names: list[str]) -> str:
+    """The name after the highest version already published: v1.json when there is none."""
+    published = [int(match.group(1)) for name in names if (match := VERSION.fullmatch(name))]
+    return f"v{max(published, default=0) + 1}.json"
 
 
 def check(catalogue: dict, splits: dict) -> list[str]:
@@ -57,10 +66,18 @@ def main() -> None:
     if problems:
         sys.exit("Nothing uploaded. Fix these first:\n" + "\n".join(f"  {p}" for p in problems))
     body = {exclusion_id: {"groups": split["groups"]} for exclusion_id, split in sorted(splits.items())}
+    s3 = boto3.client("s3")
+    prefix = f"{args.pds_id}/{CONDITIONS}"
+    names = [
+        found["Key"].removeprefix(prefix)
+        for page in s3.get_paginator("list_objects_v2").paginate(Bucket=args.bucket, Prefix=prefix)
+        for found in page.get("Contents", [])
+    ]
+    key = prefix + next_version(names)
     try:
-        boto3.client("s3").put_object(
+        s3.put_object(
             Bucket=args.bucket,
-            Key=f"{args.pds_id}/{CONDITIONS}",
+            Key=key,
             Body=json.dumps(body, indent=2).encode("utf-8"),
             ContentType="application/json",
             IfNoneMatch="*",  # only if no file has this name yet; S3 refuses otherwise
@@ -68,8 +85,8 @@ def main() -> None:
     except ClientError as err:
         if err.response["Error"]["Code"] != "PreconditionFailed":
             raise
-        sys.exit(f"Stopped: {args.pds_id}/{CONDITIONS} is already in the bucket. Published conditions never change.")
-    print(f"{args.pds_id}: {len(body)} exclusions' conditions uploaded")
+        sys.exit(f"Stopped: {key} appeared while uploading. Run it again to publish the next version.")
+    print(f"{key}: {len(body)} exclusions' conditions uploaded")
 
 
 if __name__ == "__main__":

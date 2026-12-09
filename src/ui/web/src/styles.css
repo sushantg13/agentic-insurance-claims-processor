@@ -138,3 +138,8 @@ th { font-weight: 600; color: var(--text-2); font-size: 12px; }
 .key-entries dt, .key-entries dd { margin: 0; }
 .key-entries dd { color: var(--text-2); }
 .key-entries .chip { white-space: normal; }
+
+.fact.cover { border-style: dashed; color: var(--ok); border-color: var(--ok); }
+.fact.cover.lit { background: var(--ok-bg); }
+.facts-divider { margin: 12px 0 4px; padding-top: 8px; border-top: 1px dashed var(--border-strong); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-3); }
+.facts-list div.cover.lit { background: var(--ok-bg); }

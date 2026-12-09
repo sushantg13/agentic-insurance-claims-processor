@@ -68,3 +68,4 @@ fact-sheets/
 # Claims UI
 src/ui/web/node_modules/
 src/ui/web/dist/
+src/ui/web/.vite/

@@ -71,14 +71,17 @@ export function Chip({ value, tone }: { value: ReactNode; tone?: string }) {
 
 // --- facts: hovering a chip anywhere lights the fact in the side panel ---
 
-const FactHover = createContext<{ lit: string | null; light: (id: string | null) => void }>({
+// COVER is not one of the claimant's facts: the exclusions agent adds it from the coverage stage's answer.
+export const COVER = "COVER";
+
+const FactHover = createContext<{ lit: string | null; light: (id: string | null) => void; cover?: string }>({
   lit: null,
   light: () => {},
 });
 
-export function FactHoverProvider({ children }: { children: ReactNode }) {
+export function FactHoverProvider({ cover, children }: { cover?: string; children: ReactNode }) {
   const [lit, light] = useState<string | null>(null);
-  return <FactHover.Provider value={{ lit, light }}>{children}</FactHover.Provider>;
+  return <FactHover.Provider value={{ lit, light, cover }}>{children}</FactHover.Provider>;
 }
 
 export function useFactHover() {
@@ -86,13 +89,14 @@ export function useFactHover() {
 }
 
 export function FactChip({ id, against = false }: { id: string; against?: boolean }) {
-  const { lit, light } = useFactHover();
+  const { lit, light, cover } = useFactHover();
+  const side = against ? "opposes" : "supports";
   return (
     <span
-      className={`fact ${against ? "against" : ""} ${lit === id ? "lit" : ""}`}
+      className={`fact ${against ? "against" : ""} ${id === COVER ? "cover" : ""} ${lit === id ? "lit" : ""}`}
       onMouseEnter={() => light(id)}
       onMouseLeave={() => light(null)}
-      title={against ? "opposes" : "supports"}
+      title={id === COVER ? `${side}: the cover the coverage stage found, not a claimant fact. ${cover ?? ""}` : side}
     >
       {id}
     </span>
