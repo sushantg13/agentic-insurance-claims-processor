@@ -1,11 +1,11 @@
-# Claim changes on the stream that match the filter become messages on the
-# target queue. A queue only hears about a claim after its item is safely in
-# DynamoDB, so no code has to write the item and send a message as two steps.
+# Item changes on a table's stream that match the filter become messages on the
+# target queue, each carrying the item's key. A queue only hears about an item after
+# it is safely in DynamoDB, so no code has to write the item and send a message as two steps.
 resource "aws_pipes_pipe" "this" {
   name          = "${var.prefix}-${var.name}"
   description   = var.description
   role_arn      = aws_iam_role.this.arn
-  source        = var.claims_stream_arn
+  source        = var.stream_arn
   target        = var.target_queue_arn
   desired_state = "RUNNING"
 
@@ -31,7 +31,7 @@ resource "aws_pipes_pipe" "this" {
   }
 
   target_parameters {
-    input_template = "{\"claim_id\": \"<$.dynamodb.Keys.claim_id.S>\"}"
+    input_template = "{\"${var.key}\": \"<$.dynamodb.Keys.${var.key}.S>\"}"
   }
 
   depends_on = [aws_iam_role_policy.this]
@@ -69,14 +69,14 @@ resource "aws_iam_role_policy" "this" {
 
 data "aws_iam_policy_document" "permissions" {
   statement {
-    sid = "ReadClaimsStream"
+    sid = "ReadStream"
     actions = [
       "dynamodb:DescribeStream",
       "dynamodb:GetRecords",
       "dynamodb:GetShardIterator",
       "dynamodb:ListStreams",
     ]
-    resources = [var.claims_stream_arn]
+    resources = [var.stream_arn]
   }
 
   statement {

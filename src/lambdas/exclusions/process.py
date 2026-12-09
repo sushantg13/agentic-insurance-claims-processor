@@ -1,6 +1,7 @@
 """Check one covered claim against its exclusions: the waiting period in code, the rest with Jev.
 
-The PDS's exclusion catalogue is read from the knowledge bucket, where upload_pds.py put it.
+The PDS's exclusion catalogue is read from the derived bucket, where PDS ingestion put it
+(<pds_id>/exclusions.json, made by the pds_bundler Lambda).
 The waiting period of the cover coverage found is checked in code. Then Jev screens the cover's
 own exclusions and the general ones in one request (screen.py). The result moves the claim from
 COVERED to EXCLUSIONS_SCREENED in one conditional write, stored under `exclusions`:
@@ -35,7 +36,7 @@ from shared.log import log
 
 STATUS_COVERED = "COVERED"
 STATUS_EXCLUSIONS_SCREENED = "EXCLUSIONS_SCREENED"
-CATALOGUE = "derived/exclusions.json"
+CATALOGUE = "exclusions.json"
 
 
 class RunOutcome(str, Enum):
@@ -51,7 +52,7 @@ class ExclusionsDeps:
     s3: Any
     claims: Any
     evidence_bucket: str
-    knowledge_bucket: str
+    derived_bucket: str
     ask_jev: Callable[[dict], dict]
     now: Callable[[], datetime] = field(default=lambda: datetime.now(timezone.utc))
 
@@ -111,7 +112,7 @@ def check_exclusions(claim_id: str, deps: ExclusionsDeps) -> RunOutcome:
 
 
 def _catalogue(deps: ExclusionsDeps, pds_id: str) -> dict:
-    obj = deps.s3.get_object(Bucket=deps.knowledge_bucket, Key=f"{pds_id}/{CATALOGUE}")
+    obj = deps.s3.get_object(Bucket=deps.derived_bucket, Key=f"{pds_id}/{CATALOGUE}")
     return json.loads(obj["Body"].read())
 
 

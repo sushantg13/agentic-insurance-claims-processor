@@ -50,12 +50,9 @@ src/infra/.build/
 # repo root so it does not hide the src/app/claims Python package.
 /claims/
 
-# Jev screening experiments: their saved runs and scripts. Kept locally, never committed;
+# Saved runs of the Jev screening experiments. Kept locally, never committed;
 # docs/exclusion-screening.md records what they found.
 /jev-runs
-/scripts/try_jev*.py
-/scripts/jev_questions.py
-/scripts/jev_exclusion_text.py
 
 # Local copies of PDS knowledge bundles for upload_pds.py. Never committed:
 # the bundles live in the knowledge bucket.
@@ -69,3 +66,9 @@ fact-sheets/
 src/ui/web/node_modules/
 src/ui/web/dist/
 src/ui/web/.vite/
+
+# OKF bundles built by scripts/pds_to_okf.py from pds-corpus/
+/okf-bundles/
+
+# Full per-PDS configs for scripts/pds_to_okf.py hold descriptions of V2's PDSs. Never committed.
+/scripts/pds-config/

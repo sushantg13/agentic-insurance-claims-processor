@@ -9,7 +9,9 @@ Outcomes:
 - ELIGIBLE: the claim goes on to the assessment, with any flags attached.
 - INELIGIBLE: the incident falls outside the policy term. The assessment stops.
 - NEEDS_REVIEW: the data itself is wrong (evidence altered, policy missing or
-  malformed, unknown PDS). A person must look before anything else runs.
+  malformed, unknown PDS), or the PDS has not finished ingestion, so the later
+  stages have no bundle, catalogue or conditions to read. A person must look
+  before anything else runs.
 
 Flags never stop a claim. Those marked always_route send it to an assessor at
 the end, whatever the assessment's confidence.
@@ -111,6 +113,18 @@ def run_checks(claim: Any, policy: dict | None) -> Precheck:
         )
     )
     _add_flags(pre, claim, policy)
+    return pre
+
+
+def check_pds_ready(pre: Precheck, pds_id: str, pds: dict | None) -> Precheck:
+    """An eligible claim goes on only if its PDS finished ingestion (READY in the pds table)."""
+    if pre.outcome is not Outcome.ELIGIBLE:
+        return pre
+    if pds is None:
+        return _review(pre, "pds_ready", f"{pds_id} has not been ingested")
+    if pds.get("status") != "READY":
+        return _review(pre, "pds_ready", f"{pds_id} is {pds.get('status')}, not READY: its ingestion has not finished")
+    pre.checks.append(Check("pds_ready", Result.PASS, f"{pds_id} is ingested and READY"))
     return pre
 
 

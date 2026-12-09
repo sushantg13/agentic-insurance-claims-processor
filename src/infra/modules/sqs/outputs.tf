@@ -61,3 +61,15 @@ output "intake_failures" {
 output "pipe_dlq" {
   value = { arn = aws_sqs_queue.pipe_dlq.arn, url = aws_sqs_queue.pipe_dlq.url }
 }
+
+output "pds_bundler_failures" {
+  value = { arn = aws_sqs_queue.pds_bundler_failures.arn, url = aws_sqs_queue.pds_bundler_failures.url }
+}
+
+output "pds_conditions" {
+  value = { arn = aws_sqs_queue.pds_conditions.arn, url = aws_sqs_queue.pds_conditions.url }
+}
+
+output "pds_conditions_dlq" {
+  value = { arn = aws_sqs_queue.pds_conditions_dlq.arn, url = aws_sqs_queue.pds_conditions_dlq.url }
+}

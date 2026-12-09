@@ -38,6 +38,11 @@ variable "assessment_visibility_timeout_seconds" {
   type        = number
 }
 
+variable "pds_conditions_visibility_timeout_seconds" {
+  description = "How long a PDS message stays hidden while the conditions stage splits its exclusions. Keep it at least six times the stage's timeout."
+  type        = number
+}
+
 variable "max_receive_count" {
   description = "Delivery attempts before a claim message moves to its queue's dead-letter queue."
   type        = number

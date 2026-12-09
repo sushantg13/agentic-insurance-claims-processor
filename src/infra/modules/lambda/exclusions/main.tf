@@ -20,9 +20,9 @@ resource "aws_lambda_function" "this" {
 
   environment {
     variables = {
-      CLAIMS_TABLE     = var.claims_table.name
-      EVIDENCE_BUCKET  = var.evidence_bucket.id
-      KNOWLEDGE_BUCKET = var.knowledge_bucket.id
+      CLAIMS_TABLE    = var.claims_table.name
+      EVIDENCE_BUCKET = var.evidence_bucket.id
+      DERIVED_BUCKET  = var.derived_bucket.id
       # Only the secret's ARN and the field holding the key: the key is fetched at run time.
       JEV_SECRET_ARN   = var.jev_secret_arn
       JEV_SECRET_FIELD = var.jev_secret_field
@@ -90,7 +90,7 @@ data "aws_iam_policy_document" "permissions" {
   statement {
     sid       = "ReadCatalogue"
     actions   = ["s3:GetObject"]
-    resources = ["${var.knowledge_bucket.arn}/*/derived/exclusions.json"]
+    resources = ["${var.derived_bucket.arn}/*/exclusions.json"]
   }
 
   statement {

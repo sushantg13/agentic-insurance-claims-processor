@@ -23,7 +23,7 @@ resource "aws_lambda_function" "this" {
     variables = {
       CLAIMS_TABLE       = var.claims_table.name
       EVIDENCE_BUCKET    = var.evidence_bucket.id
-      KNOWLEDGE_BUCKET   = var.knowledge_bucket.id
+      DERIVED_BUCKET     = var.derived_bucket.id
       ANTHROPIC_MODEL_ID = var.anthropic_model_id
       # Only the secret's ARN: the key and base URL are fetched at run time.
       ANTHROPIC_SECRET_ARN = var.anthropic_secret_arn
@@ -88,23 +88,18 @@ data "aws_iam_policy_document" "permissions" {
     resources = [var.exclusions_agent_queue_arn]
   }
 
-  # Only each PDS's derived files: the exclusion catalogue and the conditions.
+  # Only each PDS's catalogue and conditions, made by PDS ingestion.
   statement {
     sid       = "ReadPdsDerived"
     actions   = ["s3:GetObject"]
-    resources = ["${var.knowledge_bucket.arn}/*/derived/*"]
+    resources = ["${var.derived_bucket.arn}/*/exclusions.json", "${var.derived_bucket.arn}/*/conditions.json"]
   }
 
-  # Listing finds the newest conditions version, derived/conditions/vN.json. Listing only that folder.
+  # Without it a missing file reads as "access denied" rather than "no such key".
   statement {
-    sid       = "ListConditionVersions"
+    sid       = "ListDerived"
     actions   = ["s3:ListBucket"]
-    resources = [var.knowledge_bucket.arn]
-    condition {
-      test     = "StringLike"
-      variable = "s3:prefix"
-      values   = ["*/derived/conditions/"]
-    }
+    resources = [var.derived_bucket.arn]
   }
 
   statement {

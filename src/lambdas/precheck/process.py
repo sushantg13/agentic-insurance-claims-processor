@@ -2,7 +2,8 @@
 
 Intake's claim item is only used to find the evidence. The claim itself is
 re-read from the write-once evidence bucket, its hash checked against the one
-recorded at intake, and the policy read fresh from the policies table. The
+recorded at intake, and the policy read fresh from the policies table. An
+eligible claim must also have its PDS READY in the pds table. The
 policy as seen is stored with the result, so the audit record shows exactly
 what the checks ran against even if the register changes later.
 
@@ -22,7 +23,7 @@ from typing import Any, Callable
 
 from botocore.exceptions import ClientError
 
-from precheck.checks import Check, Outcome, Precheck, Result, run_checks
+from precheck.checks import Check, Outcome, Precheck, Result, check_pds_ready, run_checks
 from shared.log import log
 
 STATUS_RECEIVED = "RECEIVED"
@@ -50,6 +51,7 @@ class PrecheckDeps:
     s3: Any
     claims: Any
     policies: Any
+    pds: Any  # the pds table: each PDS's ingestion status
     now: Callable[[], datetime] = field(default=_utc_now)
 
 
@@ -69,6 +71,9 @@ def precheck_claim(claim_id: str, deps: PrecheckDeps) -> RunOutcome:
     else:
         policy = _get_policy(deps.policies, claim)
         pre = run_checks(claim, policy)
+        if pre.outcome is Outcome.ELIGIBLE:
+            pds_id = policy["pds_id"]
+            check_pds_ready(pre, pds_id, deps.pds.get_item(Key={"pds_id": pds_id}).get("Item"))
         pre.checks.insert(0, integrity)
 
     record = pre.to_item()

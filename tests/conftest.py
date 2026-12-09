@@ -20,6 +20,7 @@ EVIDENCE = "test-evidence"
 CLAIMS_TABLE = "test-claims"
 POLICIES_TABLE = "test-policies"
 INTAKE_LOG_TABLE = "test-intake-log"
+PDS_TABLE = "test-pds"
 FIXED_NOW = datetime(2026, 11, 26, 9, 0, tzinfo=timezone.utc)
 
 BURGLARY_CLAIM = {
@@ -95,6 +96,13 @@ def aws():
             AttributeDefinitions=[{"AttributeName": "intake_id", "AttributeType": "S"}],
             BillingMode="PAY_PER_REQUEST",
         )
+        pds = dynamodb.create_table(
+            TableName=PDS_TABLE,
+            KeySchema=[{"AttributeName": "pds_id", "KeyType": "HASH"}],
+            AttributeDefinitions=[{"AttributeName": "pds_id", "AttributeType": "S"}],
+            BillingMode="PAY_PER_REQUEST",
+        )
+        pds.put_item(Item={"pds_id": "CLA-HOME-2024", "product": "home", "status": "READY"})
         policies.put_item(
             Item={
                 "policy_id": "POL-HOME-101540",
@@ -115,7 +123,7 @@ def aws():
             evidence_bucket=EVIDENCE,
             now=lambda: FIXED_NOW,
         )
-        yield SimpleNamespace(s3=s3, deps=deps, claims=claims, policies=policies, intake_log=intake_log)
+        yield SimpleNamespace(s3=s3, deps=deps, claims=claims, policies=policies, intake_log=intake_log, pds=pds)
 
 
 def make_claim(**overrides) -> dict:

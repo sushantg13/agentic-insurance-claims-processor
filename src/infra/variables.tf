@@ -161,3 +161,21 @@ variable "deletion_protection" {
   type        = bool
   default     = false
 }
+
+variable "pds_model_id" {
+  description = "Model the PDS bundler asks to describe each concept of a new PDS, as the gateway names it."
+  type        = string
+  default     = "au.anthropic.claude-opus-5"
+}
+
+variable "pds_conditions_timeout_seconds" {
+  description = "Timeout for the PDS conditions Lambda, which splits every exclusion of a PDS, several at a time. Its queue's visibility timeout is six times this."
+  type        = number
+  default     = 900
+}
+
+variable "pds_bundler_timeout_seconds" {
+  description = "Timeout for the PDS bundler Lambda, which makes one long model call per PDS."
+  type        = number
+  default     = 900
+}

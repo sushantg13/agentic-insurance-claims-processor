@@ -138,6 +138,32 @@ resource "aws_sqs_queue" "intake_failures" {
   sqs_managed_sse_enabled   = true
 }
 
+# Bundled PDSs waiting for the conditions stage. Messages carry only the pds id.
+resource "aws_sqs_queue" "pds_conditions" {
+  name                       = "${var.prefix}-pds-conditions"
+  visibility_timeout_seconds = var.pds_conditions_visibility_timeout_seconds
+  message_retention_seconds  = 345600
+  sqs_managed_sse_enabled    = true
+
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.pds_conditions_dlq.arn
+    maxReceiveCount     = var.max_receive_count
+  })
+}
+
+resource "aws_sqs_queue" "pds_conditions_dlq" {
+  name                      = "${var.prefix}-pds-conditions-dlq"
+  message_retention_seconds = 1209600
+  sqs_managed_sse_enabled   = true
+}
+
+# PDS upload events the bundler failed on after Lambda's retries, kept for inspection.
+resource "aws_sqs_queue" "pds_bundler_failures" {
+  name                      = "${var.prefix}-pds-bundler-failures"
+  message_retention_seconds = 1209600
+  sqs_managed_sse_enabled   = true
+}
+
 # Stream records any pipe could not deliver to its queue.
 resource "aws_sqs_queue" "pipe_dlq" {
   name                      = "${var.prefix}-pipe-dlq"

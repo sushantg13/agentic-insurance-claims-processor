@@ -10,6 +10,18 @@ output "knowledge_bucket" {
   value = module.infra.knowledge_bucket
 }
 
+output "pds_sources_bucket" {
+  value = module.infra.pds_sources_bucket
+}
+
+output "derived_bucket" {
+  value = module.infra.derived_bucket
+}
+
+output "pds_table" {
+  value = module.infra.pds_table
+}
+
 output "claims_table" {
   value = module.infra.claims_table
 }

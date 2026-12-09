@@ -41,8 +41,8 @@ variable "evidence_bucket" {
   type        = object({ id = string, arn = string })
 }
 
-variable "knowledge_bucket" {
-  description = "Bucket holding each PDS's derived catalogue and conditions."
+variable "derived_bucket" {
+  description = "Bucket holding each PDS's catalogue and conditions, made by PDS ingestion."
   type        = object({ id = string, arn = string })
 }
 

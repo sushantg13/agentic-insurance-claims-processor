@@ -22,13 +22,19 @@ variable "account_id" {
   type        = string
 }
 
-variable "claims_stream_arn" {
-  description = "Stream of the claims table."
+variable "stream_arn" {
+  description = "Stream of the table whose changes the pipe watches."
   type        = string
 }
 
+variable "key" {
+  description = "The table's key attribute; each message carries its value under this name."
+  type        = string
+  default     = "claim_id"
+}
+
 variable "target_queue_arn" {
-  description = "Queue that receives the matching claim ids."
+  description = "Queue that receives the matching items' keys."
   type        = string
 }
 

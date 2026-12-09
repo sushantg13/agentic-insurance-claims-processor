@@ -154,7 +154,7 @@ def test_a_reference_number_can_be_quoted():
 @pytest.fixture
 def screened(aws):
     run_intake(aws, upload_claim(aws.s3, make_claim()))
-    precheck_claim("CLM-2026-000101", PrecheckDeps(s3=aws.s3, claims=aws.claims, policies=aws.policies))
+    precheck_claim("CLM-2026-000101", PrecheckDeps(s3=aws.s3, claims=aws.claims, policies=aws.policies, pds=aws.pds))
     clear = {"malicious": False, "reason": "an ordinary account"}
     screen_claim("CLM-2026-000101", ScreenDeps(s3=aws.s3, claims=aws.claims, ask_model=lambda text: clear))
     return aws

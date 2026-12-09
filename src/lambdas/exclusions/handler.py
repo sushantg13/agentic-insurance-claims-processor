@@ -22,7 +22,7 @@ def _get_deps() -> ExclusionsDeps:
             s3=boto3.client("s3"),
             claims=boto3.resource("dynamodb").Table(os.environ["CLAIMS_TABLE"]),
             evidence_bucket=os.environ["EVIDENCE_BUCKET"],
-            knowledge_bucket=os.environ["KNOWLEDGE_BUCKET"],
+            derived_bucket=os.environ["DERIVED_BUCKET"],
             ask_jev=jev_client(),
         )
     return _deps

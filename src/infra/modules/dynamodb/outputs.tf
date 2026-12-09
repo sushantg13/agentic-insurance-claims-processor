@@ -13,3 +13,11 @@ output "policies_table" {
 output "intake_log_table" {
   value = { name = aws_dynamodb_table.intake_log.name, arn = aws_dynamodb_table.intake_log.arn }
 }
+
+output "pds_table" {
+  value = {
+    name       = aws_dynamodb_table.pds.name
+    arn        = aws_dynamodb_table.pds.arn
+    stream_arn = aws_dynamodb_table.pds.stream_arn
+  }
+}

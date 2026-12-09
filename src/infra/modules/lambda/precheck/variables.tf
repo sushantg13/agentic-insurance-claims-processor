@@ -34,6 +34,11 @@ variable "policies_table" {
   type = object({ name = string, arn = string })
 }
 
+variable "pds_table" {
+  description = "Each PDS's ingestion status; a claim goes on only if its PDS is READY."
+  type        = object({ name = string, arn = string })
+}
+
 variable "precheck_queue_arn" {
   description = "Queue of newly lodged claim ids."
   type        = string
