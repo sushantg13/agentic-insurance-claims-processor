@@ -175,6 +175,7 @@ def test_the_flagged_exclusions_are_judged_and_the_claim_moves_on(screened):
     assert verdicts["8.12"]["verdict"] == "unresolved"
     assert stored["exclusion_verdicts"]["calls"] == 2
     assert stored["exclusion_verdicts"]["conditions"] == "CLA-HOME-2024/derived/conditions/v2.json"
+    assert stored["exclusion_verdicts"]["cover"] == cover_fact(COVERAGE)["fact"]
 
 
 def test_every_call_goes_to_the_evidence_bucket(screened):

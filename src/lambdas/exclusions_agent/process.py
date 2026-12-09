@@ -9,7 +9,7 @@ judge.py judges the conditions one call each, and verdict.py the exceptions and 
 The result moves the claim from EXCLUSIONS_SCREENED to EXCLUSIONS_JUDGED in one conditional write,
 stored under `exclusion_verdicts`: each flagged exclusion's verdict (applies, does_not_apply or
 unresolved), every condition and exception with the facts it cites, and the PDS wording, for the
-decision to cite. Every message sent to the model and its answer go to the evidence bucket under
+decision to cite, and the COVER line the exceptions were judged with. Every message sent to the model and its answer go to the evidence bucket under
 claims/<claim_id>/assessment/, and `exclusion_verdicts.trace` points to them.
 
 An exclusion with no conditions in the file is unresolved, so a person looks at it. If the model
@@ -112,6 +112,7 @@ def judge_claim(claim_id: str, deps: AgentDeps) -> RunOutcome:
         "pds_id": pds_id,
         "model": deps.model,
         "conditions": conditions_key,
+        "cover": cover["fact"],  # the line exceptions were judged with, as COVER
         "calls": len(calls),
         "verdicts": verdicts,
         "judged_at": judged_at.isoformat(),

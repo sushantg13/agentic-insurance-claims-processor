@@ -31,6 +31,9 @@ false.
   statement that the PDS states cover for the loss somewhere, or that the loss is or came from an
   Insured Event, is about the policy: COVER supports it. Other facts can still oppose it, such as
   facts that the loss came from some other cause.
+- Such a statement can be worded as "another part of the PDS", "elsewhere in the PDS" or "a
+  different section". You are not told which part it is compared with, so read it as "some part
+  of the PDS": the cover in COVER counts, and supports it.
 
 ## Examples
 
