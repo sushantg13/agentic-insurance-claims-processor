@@ -454,6 +454,8 @@ export function ExclusionsAgent({ claim }: { claim: Json }) {
         <>
           <div className="row" style={{ marginBottom: 8 }}>
             <span className="faint">{agent.model}</span>
+            {/* Older runs read derived/conditions.json and recorded no version. */}
+            {agent.conditions && <Chip value={`conditions ${agent.conditions.split("/").pop().replace(".json", "")}`} />}
             {!trace && <button onClick={loadPrompts}>Load prompts</button>}
             <Failed error={traceError} />
           </div>
