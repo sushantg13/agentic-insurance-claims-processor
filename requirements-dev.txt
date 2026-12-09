@@ -2,3 +2,6 @@ boto3
 moto[s3,dynamodb,sqs]>=5
 pytest
 anthropic==2.14.0
+fastapi==0.165.2
+uvicorn==0.56.0
+httpx==0.29.0

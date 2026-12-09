@@ -160,9 +160,15 @@ src/
 │   │   ├── process.py        # loads the catalogue, runs the checks and the screen, stores the result
 │   │   ├── checks.py         # the waiting period, pure code
 │   │   └── screen.py         # the Jev request (version v5) and the bands
-│   ├── worker/               # worker Lambda
-│   │   ├── handler.py        # entry point: SQS message → assessment.py
-│   │   └── assessment.py     # moves the claim to ASSESSING (the AI pipeline goes here)
+│   ├── exclusions_agent/     # exclusions agent Lambda
+│   │   ├── handler.py        # entry point: SQS message → process.py
+│   │   ├── process.py        # judges the exclusions Jev flagged, stores the verdicts and every call
+│   │   ├── judge.py          # one condition per model call; code labels it and walks the groups
+│   │   ├── judge_prompt.md   # the judge's prompt
+│   │   └── verdict.py        # judges the exceptions and gives each exclusion its verdict
+│   ├── worker/               # worker Lambda: the decision
+│   │   ├── handler.py        # entry point: SQS message → decision.py
+│   │   └── decision.py       # outcome, confidence and path, in code
 │   └── shared/               # copied into every Lambda's zip
 │       ├── evidence.py       # reads the claim copy from the evidence bucket
 │       ├── jev.py            # the Jev client, from the TypeSafe secret
@@ -170,6 +176,9 @@ src/
 │       ├── log.py            # one JSON log line per event
 │       ├── text.py           # cleans free text before a model reads it
 │       └── validation.py     # shape checks on the claim JSON
+├── ui/                       # the claims inspector, run locally (scripts/ui.sh)
+│   ├── claims_ui/            # read-only API (FastAPI) over the table, evidence, logs and queues
+│   └── web/                  # the page (React and Vite)
 └── infra/                    # Terraform root module: wires the modules together
     ├── main.tf               # builds the zips and calls the modules
     ├── variables.tf
@@ -187,13 +196,18 @@ src/
     │       ├── fact_extractor/ # the same, for the fact extractor
     │       ├── coverage/     # the same, for the coverage agent, with read access to the knowledge bucket
     │       ├── exclusions/   # the same, for the exclusion screen, with access to the TypeSafe key
-    │       └── worker/       # worker Lambda, its SQS trigger and its IAM role
+    │       ├── exclusions_agent/ # the same, for the exclusions agent, reading each PDS's derived files
+    │       └── worker/       # worker Lambda (the decision), its SQS trigger and its IAM role
     └── tenants/sushant/dev/  # entry point, tfvars and local state
 scripts/
 ├── build_anthropic_layer.sh  # download the anthropic SDK for the model Lambdas' layer
 ├── seed_policies.py          # load a policy register into the policies table
 ├── upload_pds.py             # check a PDS's OKF bundle, then upload it with its catalogue; never replaces a file
 ├── exclusion_catalogue.py    # every exclusion and waiting period in a bundle, copied by code
+├── exclusion_conditions.py   # split each exclusion into conditions, once per PDS, for review
+├── upload_conditions.py      # upload the reviewed conditions as derived/conditions.json
+├── try_exclusions_judge.py   # run the condition judge on stored claims, writing nothing
+├── ui.sh                     # start the claims inspector
 └── upload_claims.py          # upload claim folders: attachments first, claim JSON last
 tests/                        # pytest suite against moto; makes no AWS calls
 pds-corpus/                   # local copies of OKF bundles to upload; gitignored
@@ -275,6 +289,23 @@ catalogue is copied by code, so a PDS must be laid out as CLA-HOME-2024 is:
 A cover with no exclusions heading is printed and listed under `covers_without_exclusions`. Some covers
 have none (4.5 Earthquake); for a PDS laid out differently, the list shows which covers to check. An
 LLM fallback for such a PDS is not built.
+
+## See a claim's journey
+
+The claims inspector shows every claim and, for one claim, each stage's record in order: intake,
+precheck, injection screen, facts, coverage, the Jev screen, the exclusions agent and the decision.
+Fact ids are chips; hovering one lights the fact in the side panel. The exclusions agent card shows
+each group's conditions and exceptions with their labels and cited facts, and "Load prompts" shows
+the exact message each judgment was made from. Logs, evidence files and the raw item are tabs.
+
+```bash
+scripts/ui.sh   # then open http://127.0.0.1:5174
+```
+
+It runs on your machine only (127.0.0.1), reads the deployed dev stack with your AWS credentials, and
+never writes. The read API is `src/ui/claims_ui` (FastAPI); the page is `src/ui/web` (React and Vite).
+For the sample claims it shows the answer key next to the decision; set `EXPECTED_DIR` to a
+sample-data `claims` folder if yours is not next to this repository.
 
 ## Tearing down
 
