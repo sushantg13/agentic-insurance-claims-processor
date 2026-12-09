@@ -1,4 +1,4 @@
 [tool.pytest.ini_options]
-pythonpath = ["src/lambdas", "scripts"]
+pythonpath = ["src/lambdas", "src/ui", "scripts"]
 testpaths = ["tests"]
 addopts = "-p no:cacheprovider"
