@@ -1,4 +1,6 @@
-// Calls to the local read API. Every route is a GET.
+// Calls to the portal API. Every route is a GET and carries the signed-in user's ID token.
+
+import { currentSession, signOut } from "./auth";
 
 export type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -36,7 +38,10 @@ export interface LogLine {
 }
 
 async function get<T>(path: string): Promise<T> {
-  const response = await fetch(path);
+  const session = currentSession();
+  const response = await fetch(path, session ? { headers: { Authorization: `Bearer ${session.idToken}` } } : {});
+  // Signed out or expired: back to the sign-in screen.
+  if (response.status === 401 && session) signOut();
   if (!response.ok) {
     throw new Error(`${response.status} ${(await response.text()).slice(0, 200)}`);
   }
@@ -46,6 +51,7 @@ async function get<T>(path: string): Promise<T> {
 const claim = (id: string) => `/api/claims/${encodeURIComponent(id)}`;
 
 export const api = {
+  me: () => get<{ email: string }>("/api/me"),
   claims: () => get<ClaimRow[]>("/api/claims"),
   health: () => get<Health>("/api/health"),
   claim: (id: string) => get<Json>(claim(id)),

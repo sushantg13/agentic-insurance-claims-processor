@@ -5,3 +5,4 @@ anthropic==2.14.0
 fastapi==0.165.2
 uvicorn==0.56.0
 httpx==0.29.0
+mangum==0.22.0

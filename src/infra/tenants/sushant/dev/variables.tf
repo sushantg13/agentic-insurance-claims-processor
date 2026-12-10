@@ -9,3 +9,8 @@ variable "env" {
 variable "region" {
   type = string
 }
+
+variable "portal_sender_email" {
+  description = "The address the portal's sign-in codes come from. Set it in dev.auto.tfvars or TF_VAR_portal_sender_email."
+  type        = string
+}

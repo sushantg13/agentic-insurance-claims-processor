@@ -8,6 +8,7 @@ from conftest import CLAIMS_TABLE, EVIDENCE, REGION
 from fastapi.testclient import TestClient
 
 from claims_ui.app import create_app
+from claims_ui.auth import AuthConfig
 from claims_ui.read import Config, NotFound, Reader, plain
 
 KNOWLEDGE = "test-knowledge"
@@ -150,7 +151,7 @@ def test_the_answer_key_is_found_by_the_sample_claim_file(reader):
 
 
 def test_the_api_serves_the_reader_and_404s_what_is_not_there(reader):
-    client = TestClient(create_app(reader))
+    client = TestClient(create_app(reader, AuthConfig(local_user="tester@v2.ai")))
 
     assert client.get("/api/claims").status_code == 200
     assert client.get("/api/claims/CLM-2026-000101").json()["claimed_amount_aud"] == 4300
