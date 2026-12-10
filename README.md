@@ -251,11 +251,71 @@ python3 -m venv .venv
 
 ## Deploy
 
-Before the first apply, store the gateway's details in Secrets Manager as
-`insurance-claims-workflow-dev/anthropic-gateway`, a JSON secret with two keys, `api_key` and
-`base_url`. Store TypeSafe's key for Jev as `typesafe-jev`, a JSON secret with one key,
-`insurance-claims-workflow-dev/typesafe-jev` (set others with the `jev_secret_name` and
-`jev_secret_field` variables). Then build the SDK layer:
+### 1. Store the two API keys in Secrets Manager
+
+The model stages cannot run without two keys, and Terraform looks both secrets up by name, so
+`terraform plan` fails until they exist. They are created by hand, never by Terraform, so the keys
+never enter Terraform state or git. Create them in the region the stack runs in (ap-southeast-2).
+
+| Secret name | Used by | JSON it holds | Where the values come from |
+|---|---|---|---|
+| `insurance-claims-workflow-dev/anthropic-gateway` | screen, fact extractor, coverage, exclusions agent, pds_bundler, pds_conditions | `{"api_key": "...", "base_url": "..."}` | The Claude gateway's API key and base URL, issued by V2 |
+| `typesafe-jev` | exclusions (the Jev screen) | `{"insurance-claims-workflow-dev/typesafe-jev": "..."}` | A TypeSafe API key |
+
+The gateway secret's name is `<project>-<env>/anthropic-gateway`. The Jev secret's name, and the
+field holding its key, are set by the `jev_secret_name` and `jev_secret_field` variables; the
+defaults are shown above.
+
+**With the AWS CLI.** Each `read` waits for you to paste a value, so the key is never typed into a
+command or saved in your shell history:
+
+```bash
+read -rsp "Gateway API key: " ANTHROPIC_API_KEY; echo; read -rp "Gateway base URL: " ANTHROPIC_BASE_URL; export ANTHROPIC_API_KEY ANTHROPIC_BASE_URL
+```
+
+```bash
+aws secretsmanager create-secret --region ap-southeast-2 \
+  --name insurance-claims-workflow-dev/anthropic-gateway \
+  --secret-string "$(python3 -c 'import json, os; print(json.dumps({"api_key": os.environ["ANTHROPIC_API_KEY"], "base_url": os.environ["ANTHROPIC_BASE_URL"]}))')"
+```
+
+```bash
+read -rsp "TypeSafe API key: " JEV_API_KEY; echo; export JEV_API_KEY
+```
+
+```bash
+aws secretsmanager create-secret --region ap-southeast-2 \
+  --name typesafe-jev \
+  --secret-string "$(python3 -c 'import json, os; print(json.dumps({"insurance-claims-workflow-dev/typesafe-jev": os.environ["JEV_API_KEY"]}))')"
+```
+
+To change a key later, run the same command with `put-secret-value --secret-id <name>` in place of
+`create-secret --name <name>`. A Lambda reads its secret once per cold start, so a new key is
+picked up once its warm instances are replaced, or straight away after the next deploy.
+
+**In the console.** Open Secrets Manager in ap-southeast-2 and choose **Store a new secret**:
+
+1. Secret type: **Other type of secret**.
+2. Under key/value pairs, add the keys from the table: `api_key` and `base_url` for the gateway,
+   or the one key `insurance-claims-workflow-dev/typesafe-jev` for Jev. Keep the default
+   encryption key (`aws/secretsmanager`).
+3. Secret name: exactly as in the table.
+4. Leave rotation off, and store it.
+
+**Check the gateway key works,** and see which model ids it accepts. This sends one-token
+messages through the gateway, so it costs a fraction of a cent:
+
+```bash
+AWS_REGION=ap-southeast-2 .venv/bin/python scripts/check_models.py
+```
+
+The claim stages use `au.anthropic.claude-sonnet-5` (the `anthropic_model_id` variable) and PDS
+ingestion uses `au.anthropic.claude-opus-5` (`pds_model_id`); set either if your gateway names
+them differently.
+
+### 2. Build the SDK layer and apply
+
+Build the layer that carries the anthropic SDK for the model Lambdas:
 
 ```bash
 scripts/build_anthropic_layer.sh
