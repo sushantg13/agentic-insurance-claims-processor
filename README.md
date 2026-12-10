@@ -188,6 +188,7 @@ src/
 │   │   ├── process.py        # splits every exclusion, several at a time; publishes when all are clean
 │   │   ├── split.py          # one exclusion per model call, and the code check on the split
 │   │   └── split_prompt.md   # the splitter's prompt
+│   ├── portal_signup/        # Cognito pre sign-up trigger: refuses any email not on @v2.ai
 │   └── shared/               # copied into every Lambda's zip
 │       ├── evidence.py       # reads the claim copy from the evidence bucket
 │       ├── jev.py            # the Jev client, from the TypeSafe secret
@@ -195,9 +196,11 @@ src/
 │       ├── log.py            # one JSON log line per event
 │       ├── text.py           # cleans free text before a model reads it
 │       └── validation.py     # shape checks on the claim JSON
-├── ui/                       # the claims inspector, run locally (scripts/ui.sh)
+├── ui/                       # the claims portal: deployed behind CloudFront, or locally (scripts/ui.sh)
 │   ├── claims_ui/            # read-only API (FastAPI) over the table, evidence, logs and queues
-│   └── web/                  # the page (React and Vite)
+│   │   ├── auth.py           # who is calling: verified @v2.ai users only
+│   │   └── lambda_handler.py # the API in Lambda, behind API Gateway (Mangum)
+│   └── web/                  # the page (React and Vite): sign-in, welcome, developer view
 └── infra/                    # Terraform root module: wires the modules together
     ├── main.tf               # builds the zips and calls the modules
     ├── variables.tf
@@ -208,6 +211,8 @@ src/
     │   ├── dynamodb/         # claims, policies, intake-log and pds tables
     │   ├── sqs/              # a queue per stage, and the failure queues
     │   ├── eventbridge_pipe/ # a table's stream → a queue, by status; used once per stage
+    │   ├── auth/             # Cognito user pool (emailed codes, no passwords), SES sender, sign-up trigger
+    │   ├── portal/           # CloudFront, the page's bucket, API Gateway (JWT) and the API Lambda
     │   └── lambda/
     │       ├── intake/       # intake Lambda, its S3 trigger and its IAM role
     │       ├── precheck/     # precheck Lambda, its SQS trigger and its IAM role
@@ -222,11 +227,12 @@ src/
     └── tenants/sushant/dev/  # entry point, tfvars and local state
 scripts/
 ├── build_anthropic_layer.sh  # download the anthropic SDK for the model Lambdas' layer
+├── build_portal_layer.sh     # download FastAPI and Mangum for the portal API's layer
 ├── seed_policies.py          # load a policy register into the policies table
 ├── exclusion_conditions.py   # split a few exclusions into conditions locally, with the Lambda's code
 ├── adopt_pds.py              # register a PDS published before ingestion existed (CLA-HOME-2024) as READY
 ├── pds_to_okf.py             # build or check a PDS's OKF bundle locally from a full config
-├── ui.sh                     # start the claims inspector
+├── ui.sh                     # start the claims portal locally
 └── upload_claims.py          # upload claim folders: attachments first, claim JSON last
 tests/                        # pytest suite against moto; makes no AWS calls
 pds-corpus/                   # local copies of OKF bundles to upload; gitignored
@@ -313,12 +319,26 @@ The claim stages use `au.anthropic.claude-sonnet-5` (the `anthropic_model_id` va
 ingestion uses `au.anthropic.claude-opus-5` (`pds_model_id`); set either if your gateway names
 them differently.
 
-### 2. Build the SDK layer and apply
+### 2. Choose the portal's sender address
 
-Build the layer that carries the anthropic SDK for the model Lambdas:
+The portal emails one-time sign-in codes through Amazon SES, from an address you own. Add it to
+`src/infra/tenants/sushant/dev/dev.auto.tfvars` (or export `TF_VAR_portal_sender_email`):
+
+```hcl
+portal_sender_email = "you@example.com"
+```
+
+Applying sends that address a verification link from AWS. Click it, or no code can be sent.
+
+### 3. Build the layers and the web page, then apply
+
+Two layers carry third-party packages: the anthropic SDK for the model Lambdas, and FastAPI with
+Mangum for the portal API. The web page is built into `src/ui/web/dist`, which Terraform uploads.
 
 ```bash
 scripts/build_anthropic_layer.sh
+scripts/build_portal_layer.sh
+npm --prefix src/ui/web install && npm --prefix src/ui/web run build
 ```
 
 ```bash
@@ -326,9 +346,25 @@ cd src/infra/tenants/sushant/dev
 terraform init
 terraform plan
 terraform apply
+terraform output -raw portal_url
 ```
 
-Each Lambda's zip is built during plan from its own folder in `src/lambdas` plus `src/lambdas/shared`; only the SDK layer needs the script above.
+Each Lambda's zip is built during plan from its own folder in `src/lambdas` plus `src/lambdas/shared`
+(the portal API's from `src/ui/claims_ui`); only the layers need the scripts above. Rebuild the web
+page before applying whenever it changes.
+
+### 4. Let people receive sign-in codes (SES sandbox)
+
+A new AWS account's SES is in the *sandbox*: it only delivers to addresses verified in SES. Until the
+account has SES production access, verify each person who will sign in:
+
+```bash
+aws sesv2 create-email-identity --region ap-southeast-2 --email-identity colleague@v2.ai
+```
+
+They click the link AWS emails them, then they can sign in. For real use, request production access
+once for the account (SES console → Account dashboard → Request production access); after that anyone
+with a `@v2.ai` address can sign up without this step.
 
 ## Use it
 
@@ -384,9 +420,27 @@ The catalogue relies on the bundle's layout:
 `scripts/exclusion_conditions.py` splits a few exclusions locally; both run the Lambdas' code.
 CLA-HOME-2024 was published before ingestion existed; `scripts/adopt_pds.py` registered it as READY.
 
+## The claims portal
+
+The portal is at `terraform output -raw portal_url` (CloudFront's `https://….cloudfront.net` address).
+
+**Signing in.** There are no passwords. Enter a `@v2.ai` email, and the portal emails a one-time
+code; typing it signs you in for the day. A first sign-in creates the account, and the code is what
+proves the address is yours. Any other domain is refused twice: Cognito's pre sign-up trigger
+(`src/lambdas/portal_signup`) won't create the account, and the API (`src/ui/claims_ui/auth.py`)
+rejects any token whose verified email is not `@v2.ai`. API Gateway rejects requests with no valid
+Cognito token before they reach the API at all.
+
+**Choosing a view.** After signing in, choose Developer or Assessor; the top bar switches between
+them. Every user has the same access: the views differ in detail, not in permissions.
+
+**How it is hosted.** CloudFront serves the built page from a private S3 bucket, and sends `/api/*`
+to an API Gateway HTTP API with a Cognito JWT authorizer, in front of one Lambda running the FastAPI
+app. Page and API share one HTTPS address, so there is no CORS. The API only reads.
+
 ## See a claim's journey
 
-The claims inspector shows every claim and, for one claim, each stage's record in order: intake,
+The developer view shows every claim and, for one claim, each stage's record in order: intake,
 precheck, injection screen, facts, coverage, the Jev screen, the exclusions agent and the decision.
 Fact ids are chips; hovering one lights the fact in the side panel. The exclusions agent card shows
 each group's conditions and exceptions with their labels and cited facts, and "Load prompts" shows
@@ -396,8 +450,8 @@ the exact message each judgment was made from. Logs, evidence files and the raw 
 scripts/ui.sh   # then open http://127.0.0.1:5174
 ```
 
-It runs on your machine only (127.0.0.1), reads the deployed dev stack with your AWS credentials, and
-never writes. The read API is `src/ui/claims_ui` (FastAPI); the page is `src/ui/web` (React and Vite).
+Locally there is no sign-in: it runs on your machine only (127.0.0.1), treats you as
+`PORTAL_LOCAL_USER`, reads the deployed dev stack with your AWS credentials, and never writes. The read API is `src/ui/claims_ui` (FastAPI); the page is `src/ui/web` (React and Vite).
 For the sample claims it shows the answer key next to the decision; set `EXPECTED_DIR` to a
 sample-data `claims` folder if yours is not next to this repository.
 

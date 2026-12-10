@@ -143,3 +143,25 @@ th { font-weight: 600; color: var(--text-2); font-size: 12px; }
 .fact.cover.lit { background: var(--ok-bg); }
 .facts-divider { margin: 12px 0 4px; padding-top: 8px; border-top: 1px dashed var(--border-strong); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-3); }
 .facts-list div.cover.lit { background: var(--ok-bg); }
+
+/* --- portal: sign-in, welcome, top bar --- */
+.login { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
+.login-card { width: min(440px, 100%); padding: 28px 28px 24px; }
+.login-card h1 { margin-bottom: 8px; }
+.login-card form { display: grid; gap: 8px; }
+.login-card label { font-size: 12px; font-weight: 600; color: var(--text-2); margin-top: 6px; }
+.login-card input { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; padding: 7px 10px; }
+.login-card input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.login-card .error { margin-top: 12px; }
+.login-links { justify-content: space-between; margin-top: 4px; }
+.welcome { width: min(520px, 100%); }
+.choices { display: flex; gap: 10px; margin-top: 16px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; padding: 6px 16px; }
+button.primary:hover { filter: brightness(1.1); background: var(--accent); }
+button.primary:disabled { opacity: 0.6; cursor: default; }
+@media (prefers-color-scheme: dark) { button.primary { color: #0c2f52; } }
+button.link { border: none; background: none; color: var(--accent); padding: 0; }
+button.link:hover { text-decoration: underline; background: none; }
+.portal-bar { display: flex; align-items: center; gap: 12px; padding: 8px 20px; background: var(--surface); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.portal-name { font-weight: 600; color: var(--text); }
+.view-switch { display: flex; gap: 4px; }

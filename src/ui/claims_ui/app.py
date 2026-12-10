@@ -1,8 +1,8 @@
-"""The claims UI's local API. Every route only reads.
+"""The claims portal's API. Every route only reads, and every route needs a signed-in user.
 
-Run it with scripts/ui.sh, which looks up the table, buckets, log groups and queues from Terraform's
-outputs and starts this API and the web page together. It listens on 127.0.0.1 only and uses your
-own AWS credentials.
+In AWS it runs in a Lambda behind API Gateway (see lambda_handler.py), with the names it needs in
+its environment. Locally, scripts/ui.sh looks up the same names from Terraform's outputs and starts
+this API and the web page together on 127.0.0.1, using your own AWS credentials.
 """
 
 from __future__ import annotations
@@ -12,8 +12,9 @@ import os
 from pathlib import Path
 
 import boto3
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 
+from claims_ui.auth import AuthConfig, Forbidden, Unauthenticated, caller
 from claims_ui.read import Config, NotFound, Reader
 
 
@@ -30,6 +31,13 @@ def config_from_env() -> Config:
     )
 
 
+def auth_from_env() -> AuthConfig:
+    return AuthConfig(
+        allowed_domain=os.environ.get("ALLOWED_EMAIL_DOMAIN", "v2.ai"),
+        local_user=os.environ.get("PORTAL_LOCAL_USER") or None,
+    )
+
+
 def reader_from_env() -> Reader:
     return Reader(
         config_from_env(),
@@ -41,14 +49,28 @@ def reader_from_env() -> Reader:
     )
 
 
-def create_app(reader: Reader) -> FastAPI:
-    app = FastAPI(title="Claims UI", docs_url=None, redoc_url=None)
+def create_app(reader: Reader, auth: AuthConfig = AuthConfig()) -> FastAPI:
+    def signed_in(request: Request) -> str:
+        try:
+            return caller(request.scope, auth)
+        except Unauthenticated as err:
+            raise HTTPException(status_code=401, detail=str(err)) from None
+        except Forbidden as err:
+            raise HTTPException(status_code=403, detail=str(err)) from None
+
+    # Every route depends on signed_in, so none can be reached without a user.
+    app = FastAPI(title="Claims portal", docs_url=None, redoc_url=None, openapi_url=None,
+                  dependencies=[Depends(signed_in)])
 
     def found(call, *args):
         try:
             return call(*args)
         except NotFound as err:
             raise HTTPException(status_code=404, detail=f"not found: {err}") from None
+
+    @app.get("/api/me")
+    def me(request: Request):
+        return {"email": signed_in(request)}
 
     @app.get("/api/claims")
     def claims():
@@ -87,4 +109,4 @@ def create_app(reader: Reader) -> FastAPI:
 
 def app() -> FastAPI:
     """For uvicorn's --factory: the app with real AWS clients."""
-    return create_app(reader_from_env())
+    return create_app(reader_from_env(), auth_from_env())

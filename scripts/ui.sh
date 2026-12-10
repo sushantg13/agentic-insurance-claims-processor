@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Start the claims inspector locally: the read API on 127.0.0.1:8765 and the page on
+# Start the claims portal locally: the read API on 127.0.0.1:8765 and the page on
 # http://127.0.0.1:5174. It reads the deployed dev stack with your own AWS credentials and
 # never writes. The names of the table, buckets, log groups and queues come from Terraform.
+# There is no sign-in locally: the API treats every request as PORTAL_LOCAL_USER, and it
+# listens on 127.0.0.1 only. The deployed portal needs a Cognito sign-in (see README).
 #
 #   scripts/ui.sh
 #
@@ -17,6 +19,7 @@ export KNOWLEDGE_BUCKET="$($tf -raw knowledge_bucket)"
 export LOG_GROUPS="$($tf -json log_groups)"
 export DLQ_URLS="$($tf -json dead_letter_queue_urls)"
 export PIPE_PREFIX="${CLAIMS_TABLE%-claims}-"
+export PORTAL_LOCAL_USER="${PORTAL_LOCAL_USER:-local@v2.ai}"
 export EXPECTED_DIR="${EXPECTED_DIR:-$root/../blackbelt-202611-gupta-sushant/case-studies/claurich-insurance-claim-processing/sample-data/claims}"
 [ -d "$EXPECTED_DIR" ] || unset EXPECTED_DIR
 
@@ -26,5 +29,5 @@ PYTHONPATH="$root/src/ui" "$root/.venv/bin/uvicorn" claims_ui.app:app --factory 
 api=$!
 trap 'kill $api 2>/dev/null' EXIT
 
-echo "Claims inspector: http://127.0.0.1:5174"
+echo "Claims portal: http://127.0.0.1:5174"
 npm --prefix "$root/src/ui/web" run dev

@@ -65,3 +65,11 @@ output "dead_letter_queue_urls" {
 output "log_groups" {
   value = module.infra.log_groups
 }
+
+output "portal_url" {
+  value = module.infra.portal_url
+}
+
+output "portal_user_pool_id" {
+  value = module.infra.portal_user_pool_id
+}

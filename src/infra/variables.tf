@@ -179,3 +179,14 @@ variable "pds_bundler_timeout_seconds" {
   type        = number
   default     = 900
 }
+
+variable "allowed_email_domain" {
+  description = "The only email domain that may sign up to and use the claims portal."
+  type        = string
+  default     = "v2.ai"
+}
+
+variable "portal_sender_email" {
+  description = "The address the portal's one-time sign-in codes come from. Applying sends it an SES verification link."
+  type        = string
+}

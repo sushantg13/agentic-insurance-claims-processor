@@ -10,7 +10,7 @@ locals {
   # Each Lambda ships only its own folder in src/lambdas, plus the shared folder.
   # Markdown files are included because the prompts are, and JSON because the PDS bundler's product templates are.
   lambdas_dir = "${path.module}/../lambdas"
-  lambdas     = ["intake", "precheck", "screen", "fact_extractor", "coverage", "exclusions", "exclusions_agent", "worker", "pds_bundler", "pds_conditions"]
+  lambdas     = ["intake", "precheck", "screen", "fact_extractor", "coverage", "exclusions", "exclusions_agent", "worker", "pds_bundler", "pds_conditions", "portal_signup"]
 
   packages = {
     for name in local.lambdas : name => {
@@ -33,6 +33,35 @@ data "archive_file" "lambda" {
       filename = source.value
     }
   }
+}
+
+# The portal API is the claims UI's FastAPI app, from src/ui/claims_ui.
+data "archive_file" "portal_api" {
+  type        = "zip"
+  output_path = "${path.module}/.build/portal_api.zip"
+
+  dynamic "source" {
+    for_each = fileset("${path.module}/../ui", "claims_ui/*.py")
+    content {
+      content  = file("${path.module}/../ui/${source.value}")
+      filename = source.value
+    }
+  }
+}
+
+# FastAPI and Mangum for the portal API. Build with scripts/build_portal_layer.sh first.
+data "archive_file" "portal_layer" {
+  type        = "zip"
+  source_dir  = "${path.module}/.build/portal-layer"
+  output_path = "${path.module}/.build/portal-layer.zip"
+}
+
+resource "aws_lambda_layer_version" "portal" {
+  layer_name               = "${local.prefix}-portal"
+  filename                 = data.archive_file.portal_layer.output_path
+  source_code_hash         = data.archive_file.portal_layer.output_base64sha256
+  compatible_runtimes      = ["python3.12"]
+  compatible_architectures = ["arm64"]
 }
 
 # Third-party Python packages. Build with scripts/build_anthropic_layer.sh first.
@@ -441,4 +470,69 @@ moved {
 moved {
   from = module.worker
   to   = module.worker_lambda
+}
+
+# --- Claims portal: sign-in, the web page and its API ---
+
+locals {
+  # Every dead-letter and failure queue, by the name the portal shows.
+  dead_letter_queues = {
+    precheck         = module.sqs.precheck_dlq
+    screen           = module.sqs.screen_dlq
+    fact_extractor   = module.sqs.fact_extractor_dlq
+    coverage         = module.sqs.coverage_dlq
+    exclusions       = module.sqs.exclusions_dlq
+    exclusions_agent = module.sqs.exclusions_agent_dlq
+    assessment       = module.sqs.assessment_dlq
+    intake_failures  = module.sqs.intake_failures
+    pipe             = module.sqs.pipe_dlq
+    pds_bundler      = module.sqs.pds_bundler_failures
+    pds_conditions   = module.sqs.pds_conditions_dlq
+  }
+
+  # Each pipeline Lambda's log group, by stage.
+  log_groups = {
+    intake           = module.intake_lambda.log_group
+    precheck         = module.precheck_lambda.log_group
+    screen           = module.screen_lambda.log_group
+    fact_extractor   = module.fact_extractor_lambda.log_group
+    coverage         = module.coverage_lambda.log_group
+    exclusions       = module.exclusions_lambda.log_group
+    exclusions_agent = module.exclusions_agent_lambda.log_group
+    worker           = module.worker_lambda.log_group
+    pds_bundler      = module.pds_bundler_lambda.log_group
+    pds_conditions   = module.pds_conditions_lambda.log_group
+  }
+}
+
+module "auth" {
+  source = "./modules/auth"
+
+  prefix               = local.prefix
+  allowed_email_domain = var.allowed_email_domain
+  sender_email         = var.portal_sender_email
+  signup_package       = local.packages["portal_signup"]
+  log_retention_days   = var.log_retention_days
+  deletion_protection  = var.deletion_protection
+}
+
+module "portal" {
+  source = "./modules/portal"
+
+  prefix                 = local.prefix
+  account_id             = local.account_id
+  region                 = var.region
+  api_package            = { path = data.archive_file.portal_api.output_path, hash = data.archive_file.portal_api.output_base64sha256 }
+  web_layer_arn          = aws_lambda_layer_version.portal.arn
+  web_dist_dir           = "${path.module}/../ui/web/dist"
+  log_retention_days     = var.log_retention_days
+  allowed_email_domain   = var.allowed_email_domain
+  cognito_issuer         = module.auth.issuer
+  cognito_client_id      = module.auth.user_pool_client_id
+  claims_table           = module.dynamodb.claims_table
+  evidence_bucket        = module.s3.evidence_bucket
+  knowledge_bucket       = module.s3.knowledge_bucket
+  log_groups             = local.log_groups
+  dead_letter_queues     = { for name, queue in local.dead_letter_queues : name => queue.url }
+  dead_letter_queue_arns = { for name, queue in local.dead_letter_queues : name => queue.arn }
 }
