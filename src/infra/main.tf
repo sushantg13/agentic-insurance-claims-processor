@@ -587,4 +587,8 @@ module "portal" {
   inbox_bucket           = module.s3.inbox_bucket
   local_origins          = var.portal_local_origins
   audit_table            = module.dynamodb.audit_table
+  project                = var.project
+  env                    = var.env
+  repo_url               = var.repo_url
+  model_prices           = var.model_prices
 }

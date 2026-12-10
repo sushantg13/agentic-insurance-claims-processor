@@ -96,3 +96,21 @@ variable "local_origins" {
 variable "audit_table" {
   type = object({ name = string, arn = string })
 }
+
+variable "project" {
+  type = string
+}
+
+variable "env" {
+  type = string
+}
+
+variable "repo_url" {
+  description = "Where the developer pages' code links go: the repository's web address."
+  type        = string
+}
+
+variable "model_prices" {
+  description = "US dollars per million tokens by model, for the cost of each step. Empty uses Anthropic's list prices."
+  type        = map(object({ input = number, output = number, cache_read = number, cache_write = number }))
+}

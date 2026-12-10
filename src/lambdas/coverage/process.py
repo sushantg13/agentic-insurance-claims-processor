@@ -55,6 +55,7 @@ class CoverageDeps:
     knowledge_bucket: str
     find_cover: Callable[[Knowledge, list[str], dict], Result]
     now: Callable[[], datetime] = field(default=lambda: datetime.now(timezone.utc))
+    usage: Callable[[], dict | None] = field(default=lambda: None)  # tokens this claim's model calls used
 
 
 def assess_coverage(claim_id: str, deps: CoverageDeps) -> RunOutcome:
@@ -81,6 +82,8 @@ def assess_coverage(claim_id: str, deps: CoverageDeps) -> RunOutcome:
     trace["files_read"] = [asdict(read) for read in knowledge.reads]
     record["pds_id"] = policy["pds_id"]
     record["assessed_at"] = assessed_at.isoformat()
+    if usage := deps.usage():
+        record["usage"] = usage
     record["trace"] = _store_trace(deps, claim_id, assessed_at, trace)
 
     try:

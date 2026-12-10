@@ -9,6 +9,10 @@ import { Shell } from "./components/Shell";
 import { AssessorClaim } from "./components/assessor/AssessorClaim";
 import { AssessorHome } from "./components/assessor/AssessorHome";
 import { Welcome, chosenView, rememberView, type View } from "./components/Welcome";
+import { Docs } from "./components/dev/Docs";
+import { MapPage } from "./components/dev/MapPage";
+import { Rail } from "./components/dev/Rail";
+import { Start } from "./components/dev/Start";
 import "./styles.css";
 
 // Sign in, then choose a view once, then the pages.
@@ -37,7 +41,8 @@ function App() {
   );
 }
 
-// The pages, chosen by the URL hash: #/ is the list, #/claims/<id> one claim. Each view has its own.
+// The pages, chosen by the URL hash. The assessor's: #/ is the claims, #/claims/<id> one claim. The
+// developer's: #/ Start, #/map[/<step>|aws|resources], #/claims[/<id>], #/docs[/<doc>[/<heading>]].
 function Pages({ view }: { view: View }) {
   const [hash, setHash] = useState(location.hash);
   useEffect(() => {
@@ -51,7 +56,22 @@ function Pages({ view }: { view: View }) {
   const claim = hash.match(/^#\/claims\/(.+)$/);
   const id = claim && decodeURIComponent(claim[1]);
   if (view === "assessor") return id ? <AssessorClaim claimId={id} /> : <AssessorHome />;
-  return id ? <ClaimPage claimId={id} /> : <ClaimsList />;
+  const [, page, part, more] = hash.match(/^#\/([^/]*)\/?([^/]*)\/?(.*)$/) ?? [];
+  return (
+    <Rail hash={hash}>
+      {id ? (
+        <ClaimPage claimId={id} />
+      ) : page === "claims" ? (
+        <ClaimsList />
+      ) : page === "map" ? (
+        <MapPage part={part || undefined} />
+      ) : page === "docs" ? (
+        <Docs docId={part || undefined} anchor={more || undefined} />
+      ) : (
+        <Start />
+      )}
+    </Rail>
+  );
 }
 
 createRoot(document.getElementById("root")!).render(

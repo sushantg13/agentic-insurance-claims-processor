@@ -21,6 +21,8 @@ from typing import Any
 
 from botocore.exceptions import ClientError
 
+from claims_ui import system
+
 # A claim in one of these has finished the pipeline.
 FINAL = ("DECIDED", "ROUTED", "FINALISED", "FLAGGED", "INELIGIBLE")
 # A claim not in a final status and not updated for this long is shown as stuck.
@@ -46,6 +48,12 @@ class Config:
     log_groups: dict[str, str] = field(default_factory=dict)  # stage name -> log group
     dlq_urls: dict[str, str] = field(default_factory=dict)  # queue name -> url
     pipe_prefix: str = ""
+    region: str = ""
+    project: str = ""
+    env: str = ""
+    prefix: str = ""  # "<project>-<env>", the start of every resource name
+    repo_url: str = ""  # where the code links on the developer pages go
+    prices: dict = field(default_factory=dict)  # model -> US dollars per million tokens (system.py)
     expected_dir: Path | None = None  # a folder of <name>/claim-<id>.json and <name>/expected.json
 
 
@@ -61,7 +69,8 @@ def plain(value: Any) -> Any:
 
 
 class Reader:
-    def __init__(self, config: Config, s3: Any, dynamodb: Any, sqs: Any = None, logs: Any = None, pipes: Any = None):
+    def __init__(self, config: Config, s3: Any, dynamodb: Any, sqs: Any = None, logs: Any = None, pipes: Any = None,
+                 tagging: Any = None):
         self.config = config
         self.s3 = s3
         self.claims = dynamodb.Table(config.claims_table)
@@ -71,6 +80,7 @@ class Reader:
         self.sqs = sqs
         self.logs = logs
         self.pipes = pipes
+        self.tagging = tagging
 
     # --- claims ---
 
@@ -226,6 +236,38 @@ class Reader:
             "awaiting_review": status.count("ROUTED"),
             "reviews": {action: actions.count(action) for action in ("agree", "override", "challenge")},
         }
+
+    # --- the system itself (developer view) ---
+
+    def system(self) -> dict:
+        """The steps, with where each one's code, Lambda, queue and logs are, and the prices costs use."""
+        steps = []
+        for step in system.STEPS:
+            log_group = self.config.log_groups.get(step["stage"])
+            steps.append({
+                **{key: value for key, value in step.items() if key not in ("done", "usage", "model_at")},
+                "uses_model": "usage" in step,
+                "lambda": f"{self.config.prefix}-{step['slug']}",
+                "queue": f"{self.config.prefix}-{step.get('queue', step['slug'])}" if step["id"] != "intake" else None,
+                "pipe": f"{self.config.prefix}-claims-to-{step.get('pipe', step['slug'])}" if step["id"] != "intake" else None,
+                "dlq": step.get("dlq", step["stage"]) if step.get("dlq", step["stage"]) in self.config.dlq_urls else None,
+                "log_group": log_group,
+                "logs": system.log_link(self.config.region, log_group) if log_group else None,
+            })
+        return {"steps": steps, "prices": self.config.prices, "repo_url": self.config.repo_url,
+                "region": self.config.region, "prefix": self.config.prefix}
+
+    def overview(self) -> dict:
+        return system.overview([plain(item) for item in _scan(self.claims)], self.config.prices)
+
+    def trace(self, claim_id: str) -> dict:
+        steps = system.trace(self.claim(claim_id), self.config.prices)
+        return {"steps": steps, "cost": system.claim_cost(steps)}
+
+    def resources(self) -> list[dict]:
+        if self.tagging is None:
+            return []
+        return system.resources(self.tagging, self.config.project, self.config.env, self.config.prefix)
 
     # --- audit trail ---
 

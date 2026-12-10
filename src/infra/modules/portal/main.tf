@@ -54,6 +54,11 @@ resource "aws_lambda_function" "api" {
       INTAKE_LOG_TABLE     = var.intake_log_table.name
       AUDIT_TABLE          = var.audit_table.name
       ALLOWED_EMAIL_DOMAIN = var.allowed_email_domain
+      PROJECT              = var.project
+      ENV                  = var.env
+      RESOURCE_PREFIX      = var.prefix
+      REPO_URL             = var.repo_url
+      MODEL_PRICES         = length(var.model_prices) > 0 ? jsonencode(var.model_prices) : ""
     }
   }
 
@@ -126,6 +131,13 @@ data "aws_iam_policy_document" "api" {
       variable = "dynamodb:ReturnValues"
       values   = ["NONE"]
     }
+  }
+
+  # The developer view's resource list: what this deployment tagged. The API offers no narrower resource.
+  statement {
+    sid       = "ListTaggedResources"
+    actions   = ["tag:GetResources"]
+    resources = ["*"]
   }
 
   statement {

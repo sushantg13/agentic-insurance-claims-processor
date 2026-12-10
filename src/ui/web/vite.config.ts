@@ -9,5 +9,7 @@ export default defineConfig({
     port: 5174,
     strictPort: true,
     proxy: { "/api": "http://127.0.0.1:8765" },
+    // The Docs page bundles the README and docs/ from the repository root.
+    fs: { allow: ["../../.."] },
   },
 });

@@ -16,6 +16,8 @@
   --bad: #a32d2d;
   --bad-bg: #fcebeb;
   --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --model: #534ab7;
+  --model-bg: #eeedfe;
   color-scheme: light;
 }
 
@@ -37,6 +39,8 @@
     --warn-bg: #3d2604;
     --bad: #f09595;
     --bad-bg: #4a1515;
+    --model: #afa9ec;
+    --model-bg: #26215c;
     color-scheme: dark;
   }
 }
@@ -248,3 +252,105 @@ button:disabled { opacity: 0.55; cursor: default; }
 .audit-raw { margin-top: 8px; }
 .audit-raw > summary { cursor: pointer; }
 .audit-calls td.nowrap { white-space: nowrap; }
+
+/* --- developer view: rail, start, map, docs, jump, trace --- */
+.dev { display: grid; grid-template-columns: 132px minmax(0, 1fr); min-height: calc(100vh - 45px); }
+.dev-main { min-width: 0; }
+.rail { position: sticky; top: 0; align-self: start; height: calc(100vh - 45px); display: flex; flex-direction: column; gap: 2px; padding: 14px 10px; border-right: 1px solid var(--border); background: var(--surface); }
+.rail a { padding: 6px 10px; border-radius: 6px; color: var(--text-2); }
+.rail a:hover { background: var(--surface-muted); text-decoration: none; }
+.rail a.on { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+.jump-button { margin-top: auto; display: flex; justify-content: space-between; align-items: center; color: var(--text-2); }
+kbd { font: 11px var(--mono); border: 1px solid var(--border-strong); border-radius: 4px; padding: 0 4px; color: var(--text-3); }
+.jump { width: min(640px, 100%); align-self: start; margin-top: 10vh; padding: 10px; }
+.jump input { width: 100%; font: inherit; font-size: 15px; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); color: var(--text); }
+.jump ul { list-style: none; margin: 8px 0 0; padding: 0; max-height: 50vh; overflow: auto; }
+.jump li { display: flex; gap: 10px; align-items: baseline; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.jump li.on { background: var(--accent-bg); }
+.jump-kind { font: 11px var(--mono); color: var(--text-3); width: 64px; flex: none; }
+.jump-label { font-weight: 500; white-space: nowrap; }
+.jump-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.jump-help { font-size: 11px; padding: 6px 8px 0; }
+
+.start { max-width: 1040px; }
+.start .lead { font-size: 15px; max-width: 760px; margin: 6px 0 18px; }
+.strip { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.strip-step { padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); color: var(--text); }
+.strip-step:hover { text-decoration: none; border-color: var(--accent); }
+.strip-step.model, .flow-step.model { border-color: var(--model); background: var(--model-bg); }
+.legend { font-size: 12px; margin: 6px 0 18px; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 4px; }
+.swatch.model { background: var(--model-bg); border: 1px solid var(--model); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.tile-value { font-size: 24px; font-weight: 600; margin: 2px 0; }
+.tile-note { font-size: 12px; }
+.ways-title { margin: 26px 0 10px; }
+.ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+.way { display: grid; gap: 4px; color: var(--text); }
+.way:hover { text-decoration: none; border-color: var(--accent); }
+
+.tabs.inline { margin: 0; }
+.tab { padding: 3px 10px; border: 1px solid var(--border-strong); border-radius: 6px; color: var(--text); }
+.tab:hover { text-decoration: none; background: var(--surface-muted); }
+.tab.on { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); }
+.flow-layout { display: grid; grid-template-columns: minmax(0, 520px); gap: 16px; align-items: start; }
+.flow-layout.with-drawer { grid-template-columns: minmax(0, 520px) minmax(0, 440px); }
+.flow { display: grid; justify-items: stretch; }
+.flow-source, .flow-sink { font-size: 12px; text-align: center; padding: 4px; border: 1px dashed var(--border-strong); border-radius: 6px; }
+.flow-item { display: grid; }
+.flow-arrow { font-size: 11px; text-align: center; padding: 3px 0; display: flex; gap: 6px; justify-content: center; align-items: center; }
+.flow-step { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text); }
+.flow-step:hover { text-decoration: none; filter: brightness(0.98); }
+.flow-step.on { outline: 2px solid var(--accent); outline-offset: 1px; }
+.flow-name { font-weight: 600; }
+.flow-stat { margin-left: auto; font-size: 12px; }
+.flow-sink { margin-top: 3px; }
+.flow-note { font-size: 12px; margin-top: 12px; }
+.drawer { position: sticky; top: 12px; display: grid; gap: 8px; }
+.drawer p { margin: 0; }
+.drawer-facts { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 4px 10px; margin: 0; font-size: 13px; }
+.drawer-facts dt { color: var(--text-3); }
+.drawer-facts dd { margin: 0; word-break: break-all; }
+.drawer-numbers { display: flex; gap: 22px; padding-top: 8px; border-top: 1px solid var(--border); }
+.drawer-numbers b { font-size: 18px; }
+.diagram-scroll { overflow: auto; max-height: calc(100vh - 180px); border-top: 1px solid var(--border); background: #121212; }
+.diagram-scroll img { display: block; }
+.diagram-scroll img.fit { width: 100%; height: auto; }
+.resources th { padding-top: 14px; }
+.resources td.arn { max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map input, .docs input { font: inherit; padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); color: var(--text); min-width: 260px; }
+
+.docs { display: grid; grid-template-columns: 240px minmax(0, 880px); gap: 18px; align-items: start; }
+.docs-side { position: sticky; top: 12px; display: grid; gap: 16px; max-height: calc(100vh - 80px); overflow: auto; font-size: 13px; }
+.docs-side a { display: block; padding: 3px 8px; border-radius: 6px; color: var(--text-2); }
+.docs-side a.on { background: var(--accent-bg); color: var(--accent); }
+.docs-files a { font-weight: 500; }
+.docs-contents a.depth-3 { padding-left: 20px; font-size: 12px; }
+.markdown { line-height: 1.6; padding: 18px 26px; }
+.markdown h1 { font-size: 22px; margin: 0 0 12px; }
+.markdown h2 { font-size: 17px; margin: 26px 0 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+.markdown h3 { font-size: 14px; margin: 18px 0 6px; color: var(--text); }
+.markdown code { font: 12.5px var(--mono); background: var(--surface-muted); padding: 1px 4px; border-radius: 4px; }
+.markdown pre code { background: none; padding: 0; }
+.markdown pre { max-height: none; margin: 8px 0; }
+.markdown table { margin: 8px 0; font-size: 13px; }
+.markdown [id] { scroll-margin-top: 12px; }
+
+.waterfall { margin-bottom: 12px; display: grid; gap: 8px; }
+.waterfall-rows { display: grid; gap: 2px; }
+.waterfall-row { display: grid; grid-template-columns: 130px minmax(0, 1fr) 300px; gap: 10px; align-items: center; border: none; background: none; padding: 3px 4px; text-align: left; }
+.waterfall-row:disabled { cursor: default; opacity: 0.6; }
+.waterfall-name { font-size: 13px; }
+.waterfall-track { position: relative; height: 12px; background: var(--surface-muted); border-radius: 3px; }
+.waterfall-bar { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: var(--accent); }
+.waterfall-bar.model { background: var(--model); }
+.waterfall-wait { position: absolute; top: -2px; bottom: -2px; width: 0; border-left: 2px dashed var(--warn); }
+.waterfall-numbers { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 900px) {
+  .dev { grid-template-columns: 1fr; }
+  .rail { position: static; height: auto; flex-direction: row; flex-wrap: wrap; border-right: none; border-bottom: 1px solid var(--border); }
+  .jump-button { margin: 0 0 0 auto; }
+  .flow-layout.with-drawer, .docs { grid-template-columns: 1fr; }
+  .waterfall-row { grid-template-columns: 90px minmax(0, 1fr); }
+  .waterfall-numbers { grid-column: 2; }
+}
