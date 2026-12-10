@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Start the claims portal locally: the read API on 127.0.0.1:8765 and the page on
-# http://127.0.0.1:5174. It reads the deployed dev stack with your own AWS credentials and
-# never writes. The names of the table, buckets, log groups and queues come from Terraform.
+# http://127.0.0.1:5174. It reads the deployed dev stack with your own AWS credentials; its only
+# writes are the uploads you make from the page. The names of the tables, buckets, log groups and
+# queues come from Terraform.
 # There is no sign-in locally: the API treats every request as PORTAL_LOCAL_USER, and it
 # listens on 127.0.0.1 only. The deployed portal needs a Cognito sign-in (see README).
 #
@@ -16,6 +17,10 @@ tf="terraform -chdir=$root/src/infra/tenants/sushant/dev output"
 export CLAIMS_TABLE="$($tf -raw claims_table)"
 export EVIDENCE_BUCKET="$($tf -raw evidence_bucket)"
 export KNOWLEDGE_BUCKET="$($tf -raw knowledge_bucket)"
+export PDS_TABLE="$($tf -raw pds_table)"
+export PDS_SOURCES_BUCKET="$($tf -raw pds_sources_bucket)"
+export INBOX_BUCKET="$($tf -raw inbox_bucket)"
+export INTAKE_LOG_TABLE="$($tf -raw intake_log_table)"
 export LOG_GROUPS="$($tf -json log_groups)"
 export DLQ_URLS="$($tf -json dead_letter_queue_urls)"
 export PIPE_PREFIX="${CLAIMS_TABLE%-claims}-"

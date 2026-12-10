@@ -1,4 +1,7 @@
-"""The claims portal's API. Every route only reads, and every route needs a signed-in user.
+"""The claims portal's API. Every route needs a signed-in user.
+
+Every route reads, except the two that sign upload links (uploads.py): even those write nothing
+themselves; the browser sends the files to S3 with the links.
 
 In AWS it runs in a Lambda behind API Gateway (see lambda_handler.py), with the names it needs in
 its environment. Locally, scripts/ui.sh looks up the same names from Terraform's outputs and starts
@@ -12,10 +15,14 @@ import os
 from pathlib import Path
 
 import boto3
-from fastapi import Depends, FastAPI, HTTPException, Request
+from botocore.config import Config as BotoConfig
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from pydantic import BaseModel
 
 from claims_ui.auth import AuthConfig, Forbidden, Unauthenticated, caller
+from claims_ui.pdf import markdown_to_pdf
 from claims_ui.read import Config, NotFound, Reader
+from claims_ui.uploads import Refused, Uploader
 
 
 def config_from_env() -> Config:
@@ -27,6 +34,10 @@ def config_from_env() -> Config:
         log_groups=json.loads(os.environ.get("LOG_GROUPS", "{}")),
         dlq_urls=json.loads(os.environ.get("DLQ_URLS", "{}")),
         pipe_prefix=os.environ.get("PIPE_PREFIX", ""),
+        pds_table=os.environ.get("PDS_TABLE", ""),
+        pds_sources_bucket=os.environ.get("PDS_SOURCES_BUCKET", ""),
+        inbox_bucket=os.environ.get("INBOX_BUCKET", ""),
+        intake_log_table=os.environ.get("INTAKE_LOG_TABLE", ""),
         expected_dir=Path(expected) if expected else None,
     )
 
@@ -49,7 +60,32 @@ def reader_from_env() -> Reader:
     )
 
 
-def create_app(reader: Reader, auth: AuthConfig = AuthConfig()) -> FastAPI:
+def uploader_from_env() -> Uploader:
+    region = os.environ.get("AWS_REGION", "ap-southeast-2")
+    # Links must name the bucket's own region: the browser cannot follow S3's cross-region redirect.
+    s3 = boto3.client("s3", region_name=region, endpoint_url=f"https://s3.{region}.amazonaws.com",
+                      config=BotoConfig(signature_version="s3v4", s3={"addressing_style": "virtual"}))
+    return Uploader(s3, boto3.resource("dynamodb").Table(os.environ["PDS_TABLE"]),
+                    os.environ["PDS_SOURCES_BUCKET"], os.environ["INBOX_BUCKET"])
+
+
+class PdsUpload(BaseModel):
+    product: str
+    pds_id: str
+    size: int
+
+
+class ClaimFile(BaseModel):
+    name: str
+    size: int
+
+
+class ClaimUpload(BaseModel):
+    claim_id: str
+    files: list[ClaimFile]
+
+
+def create_app(reader: Reader, auth: AuthConfig = AuthConfig(), uploader: Uploader | None = None) -> FastAPI:
     def signed_in(request: Request) -> str:
         try:
             return caller(request.scope, auth)
@@ -100,6 +136,36 @@ def create_app(reader: Reader, auth: AuthConfig = AuthConfig()) -> FastAPI:
     def health():
         return reader.health()
 
+    @app.get("/api/pds")
+    def pds_list():
+        return reader.list_pds()
+
+    @app.get("/api/pds/{pds_id}/pdf")
+    def pds_pdf(pds_id: str):
+        markdown = found(reader.pds_markdown, pds_id)
+        headers = {"Content-Disposition": f'inline; filename="{pds_id}.pdf"', "Cache-Control": "private, max-age=300"}
+        return Response(markdown_to_pdf(markdown, pds_id), media_type="application/pdf", headers=headers)
+
+    def refused(call, *args):
+        if uploader is None:
+            raise HTTPException(status_code=503, detail="uploads are not configured here")
+        try:
+            return call(*args)
+        except Refused as err:
+            raise HTTPException(status_code=422, detail=str(err)) from None
+
+    @app.post("/api/uploads/pds")
+    def upload_pds(body: PdsUpload, request: Request):
+        return refused(uploader.pds, body.product, body.pds_id, body.size, signed_in(request)).as_dict()
+
+    @app.post("/api/uploads/claim")
+    def upload_claim(body: ClaimUpload, request: Request):
+        return refused(uploader.claim, body.claim_id, [f.model_dump() for f in body.files], signed_in(request))
+
+    @app.get("/api/uploads/claim/{folder:path}")
+    def upload_result(folder: str):
+        return reader.intake_results(folder)
+
     @app.get("/api/pds/{pds_id}/lines")
     def pds_lines(pds_id: str, path: str, lines: str = ""):
         return found(reader.pds_lines, pds_id, path, lines)
@@ -109,4 +175,4 @@ def create_app(reader: Reader, auth: AuthConfig = AuthConfig()) -> FastAPI:
 
 def app() -> FastAPI:
     """For uvicorn's --factory: the app with real AWS clients."""
-    return create_app(reader_from_env(), auth_from_env())
+    return create_app(reader_from_env(), auth_from_env(), uploader_from_env())

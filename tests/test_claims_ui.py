@@ -162,8 +162,9 @@ def test_the_api_serves_the_reader_and_404s_what_is_not_there(reader):
     assert client.get("/api/claims/CLM-2026-000101/expected").json()["sample"] == "home-burglary"
 
 
-def test_the_api_has_no_route_that_writes(reader):
+def test_the_api_reads_everything_except_the_upload_routes(reader):
     routes = create_app(reader).routes
-    methods = {method for route in routes if route.path.startswith("/api") for method in route.methods}
+    methods = {method for route in routes if route.path.startswith("/api") and "uploads" not in route.path
+               for method in route.methods}
 
     assert methods == {"GET"}

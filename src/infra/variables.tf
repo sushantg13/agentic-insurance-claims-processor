@@ -190,3 +190,9 @@ variable "portal_sender_email" {
   description = "The address the portal's one-time sign-in codes come from. Applying sends it an SES verification link."
   type        = string
 }
+
+variable "portal_local_origins" {
+  description = "Page addresses besides the portal's own that may upload, such as scripts/ui.sh's. Empty in production."
+  type        = list(string)
+  default     = ["http://127.0.0.1:5174"]
+}

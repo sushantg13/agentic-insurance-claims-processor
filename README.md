@@ -199,6 +199,8 @@ src/
 ├── ui/                       # the claims portal: deployed behind CloudFront, or locally (scripts/ui.sh)
 │   ├── claims_ui/            # read-only API (FastAPI) over the table, evidence, logs and queues
 │   │   ├── auth.py           # who is calling: verified @v2.ai users only
+│   │   ├── uploads.py        # signed upload links for a PDS or a claim, and their checks
+│   │   ├── pdf.py            # a PDS's Markdown as a PDF
 │   │   └── lambda_handler.py # the API in Lambda, behind API Gateway (Mangum)
 │   └── web/                  # the page (React and Vite): sign-in, welcome, developer view
 └── infra/                    # Terraform root module: wires the modules together
@@ -227,7 +229,7 @@ src/
     └── tenants/sushant/dev/  # entry point, tfvars and local state
 scripts/
 ├── build_anthropic_layer.sh  # download the anthropic SDK for the model Lambdas' layer
-├── build_portal_layer.sh     # download FastAPI and Mangum for the portal API's layer
+├── build_portal_layer.sh     # download FastAPI, Mangum and the PDF libraries for the portal API's layer
 ├── seed_policies.py          # load a policy register into the policies table
 ├── exclusion_conditions.py   # split a few exclusions into conditions locally, with the Lambda's code
 ├── adopt_pds.py              # register a PDS published before ingestion existed (CLA-HOME-2024) as READY
@@ -333,7 +335,7 @@ Applying sends that address a verification link from AWS. Click it, or no code c
 ### 3. Build the layers and the web page, then apply
 
 Two layers carry third-party packages: the anthropic SDK for the model Lambdas, and FastAPI with
-Mangum for the portal API. The web page is built into `src/ui/web/dist`, which Terraform uploads.
+Mangum (and the PDF libraries) for the portal API. The web page is built into `src/ui/web/dist`, which Terraform uploads.
 
 ```bash
 scripts/build_anthropic_layer.sh
@@ -434,9 +436,28 @@ Cognito token before they reach the API at all.
 **Choosing a view.** After signing in, choose Developer or Assessor; the top bar switches between
 them. Every user has the same access: the views differ in detail, not in permissions.
 
+**Uploading.** The home page has **Upload PDS** and **Upload claim**:
+
+- *Upload PDS*: choose the Markdown file, Home or Motor, and the PDS id the policy register uses. It
+  lands at `<product>/<pds_id>.md` in the PDS sources bucket, which starts ingestion; the PDS library
+  below the claims shows it go from Building to Ready, or Failed with the reasons. An id that is
+  already ingested is refused: a new version needs a new id. A Failed one can be uploaded again.
+- *Upload claim*: choose the claim's folder (or its `claim-<id>.json` and attachments). The page
+  checks every attachment the claim lists is there, sends the attachments and then the claim file to
+  a new `portal/…` folder in the inbox, and shows intake's decision, with its reasons if refused.
+
+The browser sends files straight to S3 with short-lived signed links from the API, each fixed to one
+key and a size limit and tagged with who uploaded it. Those links are the only writes the portal can
+make (see the `UploadPds` and `UploadClaims` statements in `src/infra/modules/portal`).
+
+**PDS as a PDF.** *Open PDF* in the library, or the PDS button on a claim, opens the PDS in a new tab:
+built on request (`src/ui/claims_ui/pdf.py`, ReportLab) from the exact Markdown version ingestion
+recorded, with the sections as PDF bookmarks.
+
 **How it is hosted.** CloudFront serves the built page from a private S3 bucket, and sends `/api/*`
 to an API Gateway HTTP API with a Cognito JWT authorizer, in front of one Lambda running the FastAPI
-app. Page and API share one HTTPS address, so there is no CORS. The API only reads.
+app. Page and API share one HTTPS address. The inbox and PDS sources buckets accept browser uploads
+(CORS) from the portal's address and, in dev, from `scripts/ui.sh`'s (`portal_local_origins`).
 
 ## See a claim's journey
 
@@ -451,7 +472,8 @@ scripts/ui.sh   # then open http://127.0.0.1:5174
 ```
 
 Locally there is no sign-in: it runs on your machine only (127.0.0.1), treats you as
-`PORTAL_LOCAL_USER`, reads the deployed dev stack with your AWS credentials, and never writes. The read API is `src/ui/claims_ui` (FastAPI); the page is `src/ui/web` (React and Vite).
+`PORTAL_LOCAL_USER`, and reads the deployed dev stack with your AWS credentials. Its only writes are
+the uploads you make from the page. The read API is `src/ui/claims_ui` (FastAPI); the page is `src/ui/web` (React and Vite).
 For the sample claims it shows the answer key next to the decision; set `EXPECTED_DIR` to a
 sample-data `claims` folder if yours is not next to this repository.
 

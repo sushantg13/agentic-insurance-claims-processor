@@ -37,8 +37,8 @@ resource "aws_lambda_function" "api" {
   filename         = var.api_package.path
   source_code_hash = var.api_package.hash
   layers           = [var.web_layer_arn]
-  timeout          = 29 # API Gateway gives up at 30 seconds
-  memory_size      = 512
+  timeout          = 29   # API Gateway gives up at 30 seconds
+  memory_size      = 1024 # more memory is more CPU: a PDS's PDF builds in about a second
 
   environment {
     variables = {
@@ -48,6 +48,10 @@ resource "aws_lambda_function" "api" {
       LOG_GROUPS           = jsonencode(var.log_groups)
       DLQ_URLS             = jsonencode(var.dead_letter_queues)
       PIPE_PREFIX          = "${var.prefix}-"
+      PDS_TABLE            = var.pds_table.name
+      PDS_SOURCES_BUCKET   = var.pds_sources_bucket.id
+      INBOX_BUCKET         = var.inbox_bucket.id
+      INTAKE_LOG_TABLE     = var.intake_log_table.name
       ALLOWED_EMAIL_DOMAIN = var.allowed_email_domain
     }
   }
@@ -77,7 +81,8 @@ resource "aws_iam_role_policy" "api" {
   policy = data.aws_iam_policy_document.api.json
 }
 
-# The API only reads, as the local inspector did.
+# The API reads, and signs upload links. A link can only do what this role may, so the two
+# PutObject statements below are the whole of what the portal can write.
 data "aws_iam_policy_document" "api" {
   statement {
     sid       = "WriteOwnLogs"
@@ -104,6 +109,33 @@ data "aws_iam_policy_document" "api" {
   }
 
   statement {
+    sid       = "ReadPdsAndIntakeLog"
+    actions   = ["dynamodb:Scan", "dynamodb:GetItem"]
+    resources = [var.pds_table.arn, var.intake_log_table.arn]
+  }
+
+  # The PDS's Markdown, by the exact version ingestion recorded, for its PDF.
+  statement {
+    sid       = "ReadPdsSources"
+    actions   = ["s3:GetObject", "s3:GetObjectVersion"]
+    resources = ["${var.pds_sources_bucket.arn}/home/*", "${var.pds_sources_bucket.arn}/motor/*"]
+  }
+
+  # Upload links: a PDS's Markdown into its product's folder, which starts ingestion.
+  statement {
+    sid       = "UploadPds"
+    actions   = ["s3:PutObject"]
+    resources = ["${var.pds_sources_bucket.arn}/home/*.md", "${var.pds_sources_bucket.arn}/motor/*.md"]
+  }
+
+  # Upload links: a claim's files into the inbox's portal folder, which starts intake.
+  statement {
+    sid       = "UploadClaims"
+    actions   = ["s3:PutObject"]
+    resources = ["${var.inbox_bucket.arn}/portal/*"]
+  }
+
+  statement {
     sid       = "ReadPipelineLogs"
     actions   = ["logs:FilterLogEvents"]
     resources = [for group in values(var.log_groups) : "arn:aws:logs:${var.region}:${var.account_id}:log-group:${group}:*"]
@@ -121,6 +153,21 @@ data "aws_iam_policy_document" "api" {
     sid       = "ListPipeStates"
     actions   = ["pipes:ListPipes"]
     resources = ["*"]
+  }
+}
+
+# --- Uploads: the browser posts files straight to these two buckets with signed links ---
+
+resource "aws_s3_bucket_cors_configuration" "uploads" {
+  for_each = { inbox = var.inbox_bucket.id, pds_sources = var.pds_sources_bucket.id }
+
+  bucket = each.value
+
+  cors_rule {
+    allowed_methods = ["POST"]
+    allowed_origins = concat(["https://${aws_cloudfront_distribution.this.domain_name}"], var.local_origins)
+    allowed_headers = ["*"]
+    max_age_seconds = 3000
   }
 }
 

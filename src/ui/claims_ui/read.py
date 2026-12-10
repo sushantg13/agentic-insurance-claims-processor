@@ -19,6 +19,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from botocore.exceptions import ClientError
+
 # A claim in one of these has finished the pipeline.
 FINAL = ("DECIDED", "ROUTED", "FLAGGED", "INELIGIBLE")
 # A claim not in a final status and not updated for this long is shown as stuck.
@@ -36,6 +38,10 @@ class Config:
     claims_table: str
     evidence_bucket: str
     knowledge_bucket: str
+    pds_table: str = ""
+    pds_sources_bucket: str = ""
+    inbox_bucket: str = ""
+    intake_log_table: str = ""
     log_groups: dict[str, str] = field(default_factory=dict)  # stage name -> log group
     dlq_urls: dict[str, str] = field(default_factory=dict)  # queue name -> url
     pipe_prefix: str = ""
@@ -58,6 +64,8 @@ class Reader:
         self.config = config
         self.s3 = s3
         self.claims = dynamodb.Table(config.claims_table)
+        self.pds = dynamodb.Table(config.pds_table) if config.pds_table else None
+        self.intake_log = dynamodb.Table(config.intake_log_table) if config.intake_log_table else None
         self.sqs = sqs
         self.logs = logs
         self.pipes = pipes
@@ -166,6 +174,35 @@ class Reader:
             all_lines = all_lines[start - 1:end]
         return {"pds_id": pds_id, "path": path, "lines": lines, "text": "\n".join(all_lines)}
 
+    def list_pds(self) -> list[dict]:
+        """One row per PDS the pipeline knows, newest first: its status and, if it failed, why."""
+        rows = [_pds_row(plain(item)) for item in _scan(self.pds)]
+        return sorted(rows, key=lambda row: row["received_at"] or "", reverse=True)
+
+    def pds_markdown(self, pds_id: str) -> str:
+        """The PDS's Markdown exactly as ingested: the uploaded version the pds table recorded."""
+        item = self.pds.get_item(Key={"pds_id": pds_id}).get("Item") if self.pds else None
+        if item is None:
+            raise NotFound(pds_id)
+        source = item.get("source") or {}
+        # A PDS registered before ingestion existed has no recorded source; its file sits at the usual key.
+        get = {"Bucket": source.get("bucket") or self.config.pds_sources_bucket,
+               "Key": source.get("key") or f"{item.get('product', 'home')}/{pds_id}.md"}
+        if source.get("version_id"):
+            get["VersionId"] = source["version_id"]
+        try:
+            return self.s3.get_object(**get)["Body"].read().decode("utf-8")
+        except ClientError:  # no such key or version
+            raise NotFound(f"{pds_id} source") from None
+
+    # --- uploads ---
+
+    def intake_results(self, folder: str) -> list[dict]:
+        """What intake decided about the files uploaded into one inbox folder."""
+        prefix = f"s3://{self.config.inbox_bucket}/{folder}/"
+        results = [plain(item) for item in _scan(self.intake_log) if str(item.get("source", "")).startswith(prefix)]
+        return sorted(results, key=lambda item: item.get("recorded_at", ""))
+
     # --- answer key ---
 
     def expected(self, claim_id: str) -> dict | None:
@@ -178,6 +215,34 @@ class Reader:
             if key.exists():
                 return {"sample": claim_file.parent.name, **json.loads(key.read_text())}
         return None
+
+
+def _scan(table: Any) -> list[dict]:
+    if table is None:
+        return []
+    items, kwargs = [], {}
+    while True:
+        page = table.scan(**kwargs)
+        items += page["Items"]
+        if "LastEvaluatedKey" not in page:
+            return items
+        kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+
+def _pds_row(item: dict) -> dict:
+    bundle = item.get("bundle") or {}
+    return {
+        "pds_id": item["pds_id"],
+        "product": item.get("product"),
+        "status": item.get("status"),
+        "received_at": item.get("received_at"),
+        "ready_at": item.get("ready_at"),
+        "failed_at": item.get("failed_at"),
+        "exclusions": bundle.get("exclusions"),
+        "problems": item.get("problems", []),
+        "uploaded_by": (item.get("source") or {}).get("uploaded_by"),
+        "adopted": bool(item.get("adopted")),
+    }
 
 
 def _row(item: dict, now: datetime) -> dict:

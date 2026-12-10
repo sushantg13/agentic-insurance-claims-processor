@@ -165,3 +165,27 @@ button.link:hover { text-decoration: underline; background: none; }
 .portal-bar { display: flex; align-items: center; gap: 12px; padding: 8px 20px; background: var(--surface); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 .portal-name { font-weight: 600; color: var(--text); }
 .view-switch { display: flex; gap: 4px; }
+
+/* --- uploads and the PDS library --- */
+.overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.35); display: grid; place-items: center; padding: 16px; z-index: 10; }
+.dialog { width: min(560px, 100%); max-height: calc(100vh - 32px); overflow: auto; padding: 18px 20px; display: grid; gap: 10px; }
+.dialog p { margin: 0; }
+.form { display: grid; gap: 6px; }
+.form label { font-size: 12px; font-weight: 600; color: var(--text-2); margin-top: 4px; }
+.form input:not([type="file"]) { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; padding: 6px 10px; }
+.note { font-size: 12px; margin: 0; }
+.note.warn, .result.warn { color: var(--warn); }
+.success { color: var(--ok); background: var(--ok-bg); padding: 8px 12px; border-radius: 6px; }
+.actions { margin-top: 4px; }
+.file-button { position: relative; overflow: hidden; border: 1px solid var(--border-strong); border-radius: 6px; padding: 3px 10px; cursor: pointer; background: var(--surface); }
+.file-button:hover { background: var(--surface-muted); }
+.file-button input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.summary { background: var(--surface-muted); }
+.bad-text { color: var(--bad); }
+.result { padding: 8px 12px; border-radius: 6px; background: var(--surface-muted); }
+.result.ok { background: var(--ok-bg); }
+.result.bad { background: var(--bad-bg); }
+.result ul, .problems ul { margin: 4px 0; padding-left: 18px; }
+.library { margin-top: 24px; }
+.section-head { margin-bottom: 8px; gap: 10px; }
+.problems td { background: var(--bad-bg); font-size: 12px; }

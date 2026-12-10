@@ -91,7 +91,9 @@ def bundle_pds(bucket: str, key: str, deps: BundlerDeps) -> RunOutcome:
             "pds_id": pds_id,
             "product": product,
             "status": RECEIVED,
-            "source": {"bucket": bucket, "key": key, "version_id": obj.get("VersionId")},
+            # uploaded-by is set by the portal's upload link: who sent this file.
+            "source": {"bucket": bucket, "key": key, "version_id": obj.get("VersionId"),
+                       "uploaded_by": obj.get("Metadata", {}).get("uploaded-by")},
             "source_sha256": sha256,
             "received_at": deps.now().isoformat(),
         }
