@@ -113,6 +113,77 @@ export interface ReviewBody {
   letter?: string;
 }
 
+export interface Usage {
+  model: string | null;
+  calls?: number;
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
+}
+
+/** One of the eight steps, and where it lives. */
+export interface Step {
+  id: string;
+  name: string;
+  stage: string;
+  slug: string;
+  does: string;
+  code: string;
+  prompt?: string;
+  trigger?: string;
+  uses_model: boolean;
+  lambda: string;
+  queue: string | null;
+  pipe: string | null;
+  dlq: string | null;
+  log_group: string | null;
+  logs: string | null;
+}
+
+export interface SystemInfo {
+  steps: Step[];
+  prices: Record<string, Record<string, number>>;
+  repo_url: string;
+  region: string;
+  prefix: string;
+}
+
+export interface StepStats {
+  median_seconds: number | null;
+  average_cost: number | null;
+  average_tokens: number | null;
+  model: string | null;
+}
+
+export interface Overview {
+  claims: number;
+  decided: number;
+  median_seconds: number | null;
+  average_cost: number | null;
+  costed_claims: number;
+  tokens: number;
+  steps: Record<string, StepStats>;
+}
+
+export interface TraceStep {
+  id: string;
+  finished_at: string | null;
+  seconds: number | null;
+  waited: boolean;
+  uses_model: boolean;
+  usage: Usage | null;
+  cost: number | null;
+}
+
+export interface Resource {
+  kind: string;
+  name: string;
+  short: string;
+  arn: string;
+  console: string;
+}
+
 export interface PdsRow {
   pds_id: string;
   product: string | null;
@@ -186,6 +257,10 @@ export const api = {
   me: () => get<{ email: string }>("/api/me"),
   pds: () => get<PdsRow[]>("/api/pds"),
   metrics: () => get<Metrics>("/api/metrics"),
+  system: () => get<SystemInfo>("/api/system"),
+  overview: () => get<Overview>("/api/system/overview"),
+  resources: () => get<Resource[]>("/api/system/resources"),
+  trace: (id: string) => get<{ steps: TraceStep[]; cost: number | null }>(`${claim(id)}/trace`),
   audit: (id: string) => get<AuditRow[]>(`${claim(id)}/audit`),
   review: (id: string, body: ReviewBody) => post<Json>(`${claim(id)}/review`, body),
   uploadPds: (body: { product: string; pds_id: string; size: number }) => post<UploadLink>("/api/uploads/pds", body),

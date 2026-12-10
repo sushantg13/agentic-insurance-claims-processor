@@ -43,6 +43,7 @@ class ScreenDeps:
     claims: Any
     ask_model: Callable[[str], dict]
     now: Callable[[], datetime] = field(default=lambda: datetime.now(timezone.utc))
+    usage: Callable[[], dict | None] = field(default=lambda: None)  # tokens this claim's model calls used
 
 
 def screen_claim(claim_id: str, deps: ScreenDeps) -> RunOutcome:
@@ -65,6 +66,8 @@ def screen_claim(claim_id: str, deps: ScreenDeps) -> RunOutcome:
         "model_verdict": verdict,
         "screened_at": deps.now().isoformat(),
     }
+    if usage := deps.usage():
+        record["usage"] = usage
     try:
         deps.claims.update_item(
             Key={"claim_id": claim_id},

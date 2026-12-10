@@ -24,6 +24,7 @@ from claims_ui.auth import AuthConfig, Forbidden, Unauthenticated, caller
 from claims_ui.pdf import markdown_to_pdf
 from claims_ui.read import Config, NotFound, Reader
 from claims_ui.review import Conflict, Reviewer, ReviewRefused
+from claims_ui.system import DEFAULT_PRICES
 from claims_ui.uploads import Refused, Uploader
 
 
@@ -41,6 +42,12 @@ def config_from_env() -> Config:
         inbox_bucket=os.environ.get("INBOX_BUCKET", ""),
         intake_log_table=os.environ.get("INTAKE_LOG_TABLE", ""),
         audit_table=os.environ.get("AUDIT_TABLE", ""),
+        region=os.environ.get("AWS_REGION", ""),
+        project=os.environ.get("PROJECT", ""),
+        env=os.environ.get("ENV", ""),
+        prefix=os.environ.get("RESOURCE_PREFIX", ""),
+        repo_url=os.environ.get("REPO_URL", ""),
+        prices=json.loads(os.environ.get("MODEL_PRICES") or "null") or DEFAULT_PRICES,
         expected_dir=Path(expected) if expected else None,
     )
 
@@ -60,6 +67,7 @@ def reader_from_env() -> Reader:
         sqs=boto3.client("sqs"),
         logs=boto3.client("logs"),
         pipes=boto3.client("pipes"),
+        tagging=boto3.client("resourcegroupstaggingapi"),
     )
 
 
@@ -152,6 +160,22 @@ def create_app(reader: Reader, auth: AuthConfig = AuthConfig(), uploader: Upload
     @app.get("/api/health")
     def health():
         return reader.health()
+
+    @app.get("/api/system")
+    def system():
+        return reader.system()
+
+    @app.get("/api/system/overview")
+    def overview():
+        return reader.overview()
+
+    @app.get("/api/system/resources")
+    def resources():
+        return reader.resources()
+
+    @app.get("/api/claims/{claim_id}/trace")
+    def claim_trace(claim_id: str):
+        return found(reader.trace, claim_id)
 
     @app.get("/api/metrics")
     def metrics():

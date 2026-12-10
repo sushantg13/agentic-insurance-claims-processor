@@ -59,6 +59,7 @@ class AgentDeps:
     ask: Callable[[str], dict]
     model: str
     now: Callable[[], datetime] = field(default=lambda: datetime.now(timezone.utc))
+    usage: Callable[[], dict | None] = field(default=lambda: None)  # tokens this claim's model calls used
 
 
 def judge_claim(claim_id: str, deps: AgentDeps) -> RunOutcome:
@@ -116,6 +117,8 @@ def judge_claim(claim_id: str, deps: AgentDeps) -> RunOutcome:
         "judged_at": judged_at.isoformat(),
         "trace": _store_trace(deps, claim_id, judged_at, {"facts": facts, "cover": cover, "calls": calls}),
     }
+    if usage := deps.usage():
+        record["usage"] = usage
     try:
         deps.claims.update_item(
             Key={"claim_id": claim_id},

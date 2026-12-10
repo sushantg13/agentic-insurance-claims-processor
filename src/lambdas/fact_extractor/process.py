@@ -46,6 +46,7 @@ class FactExtractorDeps:
     claims: Any
     ask_model: Callable[[str], dict]
     now: Callable[[], datetime] = field(default=lambda: datetime.now(timezone.utc))
+    usage: Callable[[], dict | None] = field(default=lambda: None)  # tokens this claim's model calls used
 
 
 def extract_facts(claim_id: str, deps: FactExtractorDeps) -> RunOutcome:
@@ -62,6 +63,8 @@ def extract_facts(claim_id: str, deps: FactExtractorDeps) -> RunOutcome:
     product = item.get("precheck", {}).get("policy_as_seen", {}).get("product", "unknown")
     status, record = _fact_sheet(deps.ask_model, build_message(claim, product, texts), texts)
     record["extracted_at"] = deps.now().isoformat()
+    if usage := deps.usage():
+        record["usage"] = usage
 
     try:
         deps.claims.update_item(

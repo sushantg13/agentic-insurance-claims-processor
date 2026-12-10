@@ -195,6 +195,7 @@ src/
 │       ├── jev.py            # the Jev client, from the TypeSafe secret
 │       ├── gateway.py        # the Claude client, from the gateway secret
 │       ├── log.py            # one JSON log line per event
+│       ├── usage.py          # counts the tokens each claim's model calls use
 │       ├── text.py           # cleans free text before a model reads it
 │       └── validation.py     # shape checks on the claim JSON
 ├── ui/                       # the claims portal: deployed behind CloudFront, or locally (scripts/ui.sh)
@@ -203,8 +204,10 @@ src/
 │   │   ├── uploads.py        # signed upload links for a PDS or a claim, and their checks
 │   │   ├── review.py         # an assessor's Agree or Override on a routed claim
 │   │   ├── pdf.py            # a PDS's Markdown as a PDF
+│   │   ├── system.py         # the developer view's steps, timings, costs and resource list
 │   │   └── lambda_handler.py # the API in Lambda, behind API Gateway (Mangum)
-│   └── web/                  # the page (React and Vite): sign-in, welcome, developer view
+│   └── web/                  # the page (React and Vite): sign-in, welcome, both views
+│       └── public/architecture.svg  # the AWS diagram (source: docs/architecture.drawio)
 └── infra/                    # Terraform root module: wires the modules together
     ├── main.tf               # builds the zips and calls the modules
     ├── variables.tf
@@ -499,9 +502,33 @@ by Object Lock, and as an item in the audit table, for queries by claim, policyh
 may update or delete audit items, and each item carries the SHA-256 of its locked copy. The
 assessor view shows the record in words; the developer view shows it in full (*Audit records* tab).
 
+## The developer view
+
+Built for finding your way round the project, a level at a time: a glance, then a card, then the raw
+data. Four pages down the side, and **⌘K** (Ctrl+K) to jump to any claim, step, resource or doc.
+
+- **Start**: what this is in a sentence, the eight steps, and four live numbers: claims, a typical
+  run (each step's median time, added up), cost per claim, and dead letters.
+- **Map**: the steps as a flow. Click one for what it does, its Lambda, code, prompt, logs and dead
+  letters (each linked to GitHub or the AWS console), and its typical time, tokens and cost. *AWS
+  diagram* is the architecture (edit `docs/architecture.drawio`, export it to
+  `src/ui/web/public/architecture.svg`); *Resources* lists everything the deployment tagged with its
+  Project and Env, found live.
+- **Claims**: every claim, and for one a trace of its steps (time, tokens, model and cost) above
+  each stage's record.
+- **Docs**: this README and `docs/`, bundled into the page when it is built.
+
+**Tokens and cost.** The model stages (screen, facts, coverage, exclusion judge) store `usage` with
+their result: the model and the input, output and cache tokens of every call
+(`src/lambdas/shared/usage.py`). Jev's screen already stored its own. Cost uses `model_prices`
+(US dollars per million tokens, by model id); left empty it uses Anthropic's list prices, so set
+Bedrock's for your region. Claims processed before this was recorded show "not recorded". A gap of
+more than 15 minutes before a step (longer than a Lambda can run) is a wait or a re-run: the trace
+shows it as a break, and medians leave it out. Code links go to `repo_url`.
+
 ## See a claim's journey
 
-The developer view shows every claim and, for one claim, each stage's record in order: intake,
+The developer view's Claims page shows every claim and, for one claim, each stage's record in order: intake,
 precheck, injection screen, facts, coverage, the Jev screen, the exclusions agent and the decision.
 Fact ids are chips; hovering one lights the fact in the side panel. The exclusions agent card shows
 each group's conditions and exceptions with their labels and cited facts, and "Load prompts" shows

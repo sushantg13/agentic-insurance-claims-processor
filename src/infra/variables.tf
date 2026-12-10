@@ -208,3 +208,15 @@ variable "git_commit" {
   type        = string
   default     = "unknown"
 }
+
+variable "repo_url" {
+  description = "The repository's web address, for the code links on the portal's developer pages."
+  type        = string
+  default     = "https://github.com/sushantg13/agentic-insurance-claims-processor"
+}
+
+variable "model_prices" {
+  description = "US dollars per million tokens by model id (matched by substring), for the cost shown per step. Empty uses Anthropic's list prices; set Bedrock's for your region."
+  type        = map(object({ input = number, output = number, cache_read = number, cache_write = number }))
+  default     = {}
+}

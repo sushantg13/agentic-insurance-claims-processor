@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, openPdsPdf, type AuditRow, type Json } from "../api";
 import { COVER, Chip, Failed, FactHoverProvider, Json as JsonView, money, time, useFactHover, useLoad } from "./common";
-import { HealthBar } from "./ClaimsList";
+import { Waterfall } from "./dev/Waterfall";
 import { OutcomeChip } from "./Key";
 import { Coverage, Decision, ExclusionsAgent, Facts, FileView, Intake, JevScreen, Precheck, Screen } from "./Stages";
 
@@ -15,7 +15,7 @@ export function ClaimPage({ claimId }: { claimId: string }) {
     <FactHoverProvider cover={claim?.exclusion_verdicts?.cover}>
       <div className="page">
         <div className="topbar">
-          <a href="#/">← Claims</a>
+          <a href="#/claims">← Claims</a>
           <span className="spacer" />
           {claim?.pds_id && (
             <button onClick={() => openPdsPdf(claim.pds_id)} title="This claim's PDS, as a PDF in a new tab">
@@ -26,21 +26,21 @@ export function ClaimPage({ claimId }: { claimId: string }) {
             {live ? "Live: refreshing every 5s" : "Live off"}
           </button>
         </div>
-        <HealthBar />
         <Failed error={error} />
         {claim && (
           <>
             <Header claim={claim} expected={expected} />
+            <Waterfall claimId={claimId} live={live && !FINAL.includes(claim.status)} />
             <div className="layout">
               <div>
-                <Intake claim={claim} />
-                <Precheck claim={claim} />
-                <Screen claim={claim} />
-                <Facts claim={claim} />
-                <Coverage claim={claim} />
-                <JevScreen claim={claim} />
-                <ExclusionsAgent claim={claim} />
-                <Decision claim={claim} />
+                <div id="step-intake"><Intake claim={claim} /></div>
+                <div id="step-precheck"><Precheck claim={claim} /></div>
+                <div id="step-screen"><Screen claim={claim} /></div>
+                <div id="step-facts"><Facts claim={claim} /></div>
+                <div id="step-coverage"><Coverage claim={claim} /></div>
+                <div id="step-exclusions"><JevScreen claim={claim} /></div>
+                <div id="step-judge"><ExclusionsAgent claim={claim} /></div>
+                <div id="step-decide"><Decision claim={claim} /></div>
                 <Tabs claim={claim} />
               </div>
               <FactsPanel claim={claim} />
