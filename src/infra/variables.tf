@@ -196,3 +196,15 @@ variable "portal_local_origins" {
   type        = list(string)
   default     = ["http://127.0.0.1:5174"]
 }
+
+variable "audit_timeout_seconds" {
+  description = "Timeout for the audit Lambda. The audit queue's visibility timeout is six times this."
+  type        = number
+  default     = 60
+}
+
+variable "git_commit" {
+  description = "The commit being deployed, stamped on every audit record. Set it on apply: TF_VAR_git_commit=$(git rev-parse HEAD)."
+  type        = string
+  default     = "unknown"
+}

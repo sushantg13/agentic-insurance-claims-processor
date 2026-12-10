@@ -10,7 +10,12 @@ locals {
   # Each Lambda ships only its own folder in src/lambdas, plus the shared folder.
   # Markdown files are included because the prompts are, and JSON because the PDS bundler's product templates are.
   lambdas_dir = "${path.module}/../lambdas"
-  lambdas     = ["intake", "precheck", "screen", "fact_extractor", "coverage", "exclusions", "exclusions_agent", "worker", "pds_bundler", "pds_conditions", "portal_signup"]
+  lambdas     = ["intake", "precheck", "screen", "fact_extractor", "coverage", "exclusions", "exclusions_agent", "worker", "pds_bundler", "pds_conditions", "portal_signup", "audit"]
+
+  # Every prompt the stages send, fingerprinted: the prompt files, plus the screen's, which lives in
+  # its code. An audit record names this, so a decision can be traced to the exact prompts.
+  prompt_files    = sort(concat(tolist(fileset(local.lambdas_dir, "*/*prompt*.md")), ["screen/llm.py"]))
+  prompts_version = "prompts@${substr(sha256(join(",", [for f in local.prompt_files : filesha256("${local.lambdas_dir}/${f}")])), 0, 12)}"
 
   packages = {
     for name in local.lambdas : name => {
@@ -121,6 +126,7 @@ module "sqs" {
   exclusions_agent_visibility_timeout_seconds = var.exclusions_agent_timeout_seconds * 6
   assessment_visibility_timeout_seconds       = var.worker_timeout_seconds * 6
   pds_conditions_visibility_timeout_seconds   = var.pds_conditions_timeout_seconds * 6
+  audit_visibility_timeout_seconds            = var.audit_timeout_seconds * 6
   max_receive_count                           = var.max_receive_count
 }
 
@@ -378,6 +384,44 @@ module "worker_lambda" {
   assessment_queue_arn = module.sqs.assessment.arn
 }
 
+# The audit trail: whenever a claim is decided, routed or finalised by an assessor, the audit
+# Lambda records the event once, in the audit table and as locked JSON in the evidence bucket.
+module "audit_pipe" {
+  source = "./modules/eventbridge_pipe"
+
+  prefix      = local.prefix
+  account_id  = local.account_id
+  name        = "claims-to-audit"
+  description = "Decided, routed and finalised claims to the audit queue"
+  filter_pattern = {
+    eventName = ["MODIFY"]
+    dynamodb  = { NewImage = { status = { S = ["DECIDED", "ROUTED", "FINALISED"] } } }
+  }
+  stream_arn            = module.dynamodb.claims_table.stream_arn
+  target_queue_arn      = module.sqs.audit.arn
+  dead_letter_queue_arn = module.sqs.pipe_dlq.arn
+}
+
+module "audit_lambda" {
+  source = "./modules/lambda/audit"
+
+  prefix             = local.prefix
+  package            = local.packages["audit"]
+  timeout_seconds    = var.audit_timeout_seconds
+  log_retention_days = var.log_retention_days
+  claims_table       = module.dynamodb.claims_table
+  audit_table        = module.dynamodb.audit_table
+  pds_table          = module.dynamodb.pds_table
+  evidence_bucket    = module.s3.evidence_bucket
+  audit_queue_arn    = module.sqs.audit.arn
+  versions = {
+    git_commit      = var.git_commit
+    prompts_version = local.prompts_version
+    model_id        = var.anthropic_model_id
+    pds_model_id    = var.pds_model_id
+  }
+}
+
 # PDS ingestion, once per PDS and apart from the claims flow. A sensei uploads a PDS's Markdown
 # to the PDS sources bucket as <product>/<pds_id>.md:
 #   upload -> pds_bundler Lambda -> OKF bundle in the knowledge bucket, exclusion catalogue in the
@@ -488,6 +532,7 @@ locals {
     pipe             = module.sqs.pipe_dlq
     pds_bundler      = module.sqs.pds_bundler_failures
     pds_conditions   = module.sqs.pds_conditions_dlq
+    audit            = module.sqs.audit_dlq
   }
 
   # Each pipeline Lambda's log group, by stage.
@@ -502,6 +547,7 @@ locals {
     worker           = module.worker_lambda.log_group
     pds_bundler      = module.pds_bundler_lambda.log_group
     pds_conditions   = module.pds_conditions_lambda.log_group
+    audit            = module.audit_lambda.log_group
   }
 }
 
@@ -540,4 +586,5 @@ module "portal" {
   pds_sources_bucket     = module.s3.pds_sources_bucket
   inbox_bucket           = module.s3.inbox_bucket
   local_origins          = var.portal_local_origins
+  audit_table            = module.dynamodb.audit_table
 }

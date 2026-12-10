@@ -73,3 +73,11 @@ output "pds_conditions" {
 output "pds_conditions_dlq" {
   value = { arn = aws_sqs_queue.pds_conditions_dlq.arn, url = aws_sqs_queue.pds_conditions_dlq.url }
 }
+
+output "audit" {
+  value = { arn = aws_sqs_queue.audit.arn, url = aws_sqs_queue.audit.url }
+}
+
+output "audit_dlq" {
+  value = { arn = aws_sqs_queue.audit_dlq.arn, url = aws_sqs_queue.audit_dlq.url }
+}

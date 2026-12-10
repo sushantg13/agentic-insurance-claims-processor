@@ -64,3 +64,70 @@ resource "aws_dynamodb_table" "pds" {
     enabled = true
   }
 }
+
+# The audit trail: one item per event in a claim's life (decided, routed, reviewed), written once by
+# the audit Lambda and never changed. The locked JSON copy in the evidence bucket is the record of
+# truth; each item carries that copy's SHA-256, so any change to an item would show. The indexes
+# answer "every record for this policyholder", "on this day" and "with this outcome".
+resource "aws_dynamodb_table" "audit" {
+  name                        = "${var.prefix}-audit"
+  billing_mode                = "PAY_PER_REQUEST"
+  hash_key                    = "claim_id"
+  range_key                   = "event_key"
+  deletion_protection_enabled = var.deletion_protection
+
+  attribute {
+    name = "claim_id"
+    type = "S"
+  }
+
+  attribute {
+    name = "event_key"
+    type = "S"
+  }
+
+  attribute {
+    name = "policyholder_id"
+    type = "S"
+  }
+
+  attribute {
+    name = "event_date"
+    type = "S"
+  }
+
+  attribute {
+    name = "outcome"
+    type = "S"
+  }
+
+  attribute {
+    name = "event_at"
+    type = "S"
+  }
+
+  global_secondary_index {
+    name            = "by_policyholder"
+    hash_key        = "policyholder_id"
+    range_key       = "event_at"
+    projection_type = "ALL"
+  }
+
+  global_secondary_index {
+    name            = "by_date"
+    hash_key        = "event_date"
+    range_key       = "event_at"
+    projection_type = "ALL"
+  }
+
+  global_secondary_index {
+    name            = "by_outcome"
+    hash_key        = "outcome"
+    range_key       = "event_at"
+    projection_type = "ALL"
+  }
+
+  point_in_time_recovery {
+    enabled = true
+  }
+}

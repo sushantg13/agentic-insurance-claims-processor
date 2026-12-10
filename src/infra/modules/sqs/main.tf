@@ -131,6 +131,24 @@ resource "aws_sqs_queue" "assessment_dlq" {
   sqs_managed_sse_enabled   = true
 }
 
+resource "aws_sqs_queue" "audit" {
+  name                       = "${var.prefix}-audit"
+  visibility_timeout_seconds = var.audit_visibility_timeout_seconds
+  message_retention_seconds  = 345600
+  sqs_managed_sse_enabled    = true
+
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.audit_dlq.arn
+    maxReceiveCount     = var.max_receive_count
+  })
+}
+
+resource "aws_sqs_queue" "audit_dlq" {
+  name                      = "${var.prefix}-audit-dlq"
+  message_retention_seconds = 1209600
+  sqs_managed_sse_enabled   = true
+}
+
 # Intake invocations that still fail after Lambda's async retries.
 resource "aws_sqs_queue" "intake_failures" {
   name                      = "${var.prefix}-intake-failures"

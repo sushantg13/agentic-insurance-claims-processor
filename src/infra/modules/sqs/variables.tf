@@ -47,3 +47,7 @@ variable "max_receive_count" {
   description = "Delivery attempts before a claim message moves to its queue's dead-letter queue."
   type        = number
 }
+
+variable "audit_visibility_timeout_seconds" {
+  type = number
+}

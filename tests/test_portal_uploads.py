@@ -238,8 +238,8 @@ def test_the_api_signs_uploads_and_serves_pdfs(reader, uploader, sources):
     assert "CLA-HOME-2024" in [row["pds_id"] for row in client.get("/api/pds").json()]
 
 
-def test_only_the_two_upload_routes_accept_anything_but_get(reader):
+def test_only_the_upload_and_review_routes_accept_anything_but_get(reader):
     routes = create_app(reader).routes
     writes = sorted(route.path for route in routes if route.path.startswith("/api") and route.methods - {"GET", "HEAD"})
 
-    assert writes == ["/api/uploads/claim", "/api/uploads/pds"]
+    assert writes == ["/api/claims/{claim_id}/review", "/api/uploads/claim", "/api/uploads/pds"]
