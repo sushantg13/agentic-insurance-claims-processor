@@ -189,6 +189,7 @@ src/
 │   │   ├── split.py          # one exclusion per model call, and the code check on the split
 │   │   └── split_prompt.md   # the splitter's prompt
 │   ├── portal_signup/        # Cognito pre sign-up trigger: refuses any email not on @v2.ai
+│   ├── audit/                # audit Lambda: one record per decided, routed or reviewed event
 │   └── shared/               # copied into every Lambda's zip
 │       ├── evidence.py       # reads the claim copy from the evidence bucket
 │       ├── jev.py            # the Jev client, from the TypeSafe secret
@@ -200,6 +201,7 @@ src/
 │   ├── claims_ui/            # read-only API (FastAPI) over the table, evidence, logs and queues
 │   │   ├── auth.py           # who is calling: verified @v2.ai users only
 │   │   ├── uploads.py        # signed upload links for a PDS or a claim, and their checks
+│   │   ├── review.py         # an assessor's Agree or Override on a routed claim
 │   │   ├── pdf.py            # a PDS's Markdown as a PDF
 │   │   └── lambda_handler.py # the API in Lambda, behind API Gateway (Mangum)
 │   └── web/                  # the page (React and Vite): sign-in, welcome, developer view
@@ -346,6 +348,7 @@ npm --prefix src/ui/web install && npm --prefix src/ui/web run build
 ```bash
 cd src/infra/tenants/sushant/dev
 terraform init
+export TF_VAR_git_commit="$(git describe --always --dirty)"   # stamped on every audit record
 terraform plan
 terraform apply
 terraform output -raw portal_url
@@ -458,6 +461,43 @@ recorded, with the sections as PDF bookmarks.
 to an API Gateway HTTP API with a Cognito JWT authorizer, in front of one Lambda running the FastAPI
 app. Page and API share one HTTPS address. The inbox and PDS sources buckets accept browser uploads
 (CORS) from the portal's address and, in dev, from `scripts/ui.sh`'s (`portal_local_origins`).
+
+## Reviewing a claim (assessor view)
+
+The assessor view's home shows the two business measures (auto-decision rate: claims the agent
+decided alone, of all finished claims; agreement rate: reviews that agreed with the agent, of all
+reviews), the claims by what they need (*Awaiting review*, *Finalised*, *In progress*, *Needs
+attention*), and the PDS library. A claim's page puts the agent's recommendation, how confident it
+is and why it came to an assessor at the top, then each step in plain words, the PDS clauses it
+relied on (quoted), the documents received, the review, the letter and the audit record.
+
+A routed claim can be:
+
+- **Agreed**: the agent's outcome stands (agreeing with a rejection keeps it rejected); a comment
+  is optional.
+- **Overridden**: the assessor sets the outcome and writes the letter; a reason is required. The
+  agent never runs on the claim again.
+
+Either finalises the claim (`FINALISED`), in one conditional write that only succeeds if the claim
+is still routed with the recommendation the assessor was shown (`src/ui/claims_ui/review.py`). The
+reviewer is the signed-in user. **Challenge** (send the claim back to the agent with instructions)
+is not built yet: its button is disabled and its test is skipped with that reason. Drafting and
+sending the letter is not built yet either: letters wait as `pending`.
+
+## The audit record
+
+When a claim is decided, routed or finalised, the claims stream starts the **audit** Lambda
+(`src/lambdas/audit`), which records the event once, in the case study's minimum-fields shape plus
+the event and the final determination: the system version (commit, prompts fingerprint, model, the
+PDS and its source's SHA-256), the documents with their SHA-256, the agent's determination and
+reasoning with cited clauses, each tool call with a fingerprint of its result and its trace, the
+routing decision, the assessor's review, and the letter's state.
+
+Each record is stored twice: as JSON in the evidence bucket under `claims/<claim_id>/audit/`, locked
+by Object Lock, and as an item in the audit table, for queries by claim, policyholder
+(`by_policyholder`), day (`by_date`) and outcome (`by_outcome`). Writes are "only if new", no role
+may update or delete audit items, and each item carries the SHA-256 of its locked copy. The
+assessor view shows the record in words; the developer view shows it in full (*Audit records* tab).
 
 ## See a claim's journey
 

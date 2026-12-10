@@ -92,3 +92,7 @@ variable "local_origins" {
   description = "Extra page addresses that may upload, such as the local portal from scripts/ui.sh."
   type        = list(string)
 }
+
+variable "audit_table" {
+  type = object({ name = string, arn = string })
+}

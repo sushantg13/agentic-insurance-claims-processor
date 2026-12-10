@@ -52,6 +52,7 @@ resource "aws_lambda_function" "api" {
       PDS_SOURCES_BUCKET   = var.pds_sources_bucket.id
       INBOX_BUCKET         = var.inbox_bucket.id
       INTAKE_LOG_TABLE     = var.intake_log_table.name
+      AUDIT_TABLE          = var.audit_table.name
       ALLOWED_EMAIL_DOMAIN = var.allowed_email_domain
     }
   }
@@ -81,8 +82,8 @@ resource "aws_iam_role_policy" "api" {
   policy = data.aws_iam_policy_document.api.json
 }
 
-# The API reads, and signs upload links. A link can only do what this role may, so the two
-# PutObject statements below are the whole of what the portal can write.
+# The API reads, records assessors' reviews on claims, and signs upload links. A link can only do
+# what this role may, so the two PutObject statements below are all the uploads it can make.
 data "aws_iam_policy_document" "api" {
   statement {
     sid       = "WriteOwnLogs"
@@ -106,6 +107,31 @@ data "aws_iam_policy_document" "api" {
     sid       = "ReadEvidenceAndPds"
     actions   = ["s3:GetObject"]
     resources = ["${var.evidence_bucket.arn}/claims/*", "${var.knowledge_bucket.arn}/*"]
+  }
+
+  # An assessor's review (Agree or Override) is one conditional update of these attributes only.
+  statement {
+    sid       = "RecordReviews"
+    actions   = ["dynamodb:UpdateItem"]
+    resources = [var.claims_table.arn]
+
+    condition {
+      test     = "ForAllValues:StringEquals"
+      variable = "dynamodb:Attributes"
+      values   = ["claim_id", "status", "decision", "review", "final_determination", "communication", "updated_at"]
+    }
+
+    condition {
+      test     = "StringEqualsIfExists"
+      variable = "dynamodb:ReturnValues"
+      values   = ["NONE"]
+    }
+  }
+
+  statement {
+    sid       = "ReadAuditTrail"
+    actions   = ["dynamodb:Query", "dynamodb:GetItem"]
+    resources = [var.audit_table.arn, "${var.audit_table.arn}/index/*"]
   }
 
   statement {

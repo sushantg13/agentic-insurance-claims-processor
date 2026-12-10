@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { api, openPdsPdf, type Json } from "../api";
+import { api, openPdsPdf, type AuditRow, type Json } from "../api";
 import { COVER, Chip, Failed, FactHoverProvider, Json as JsonView, money, time, useFactHover, useLoad } from "./common";
 import { HealthBar } from "./ClaimsList";
 import { OutcomeChip } from "./Key";
 import { Coverage, Decision, ExclusionsAgent, Facts, FileView, Intake, JevScreen, Precheck, Screen } from "./Stages";
 
-const FINAL = ["DECIDED", "ROUTED", "FLAGGED", "INELIGIBLE"];
+const FINAL = ["DECIDED", "ROUTED", "FINALISED", "FLAGGED", "INELIGIBLE"];
 
 export function ClaimPage({ claimId }: { claimId: string }) {
   const [live, setLive] = useState(true);
@@ -126,20 +126,108 @@ function FactsPanel({ claim }: { claim: Json }) {
 }
 
 function Tabs({ claim }: { claim: Json }) {
-  const [tab, setTab] = useState<"logs" | "files" | "raw" | null>(null);
+  const [tab, setTab] = useState<"logs" | "files" | "audit" | "raw" | null>(null);
   return (
     <>
       <div className="tabs">
-        {(["logs", "files", "raw"] as const).map((name) => (
+        {(["logs", "files", "audit", "raw"] as const).map((name) => (
           <button key={name} className={tab === name ? "on" : ""} onClick={() => setTab(tab === name ? null : name)}>
-            {{ logs: "Logs", files: "Files", raw: "Raw JSON" }[name]}
+            {{ logs: "Logs", files: "Files", audit: "Audit records", raw: "Raw JSON" }[name]}
           </button>
         ))}
       </div>
       {tab === "logs" && <Logs claimId={claim.claim_id} />}
       {tab === "files" && <Files claimId={claim.claim_id} />}
+      {tab === "audit" && <AuditJson claimId={claim.claim_id} />}
       {tab === "raw" && <JsonView value={claim} />}
     </>
+  );
+}
+
+// The audit trail as stored: each record in full, with its fingerprint and its locked copy.
+function AuditJson({ claimId }: { claimId: string }) {
+  const { data, error } = useLoad(() => api.audit(claimId), [claimId]);
+  return (
+    <div className="card pad">
+      <Failed error={error} />
+      {data && data.length === 0 && <span className="muted">No audit records yet: one is written when the claim is decided.</span>}
+      {data?.map((row) => <AuditEntry key={row.event_key} row={row} />)}
+    </div>
+  );
+}
+
+// One audit record: a summary line, the versions and tool calls behind it, and the exact stored JSON.
+function AuditEntry({ row }: { row: AuditRow }) {
+  const record = row.record;
+  const agent = record.agent_determination ?? {};
+  const final = record.final_determination;
+  const review = record.assessor_review;
+  const versions = record.system_version ?? {};
+  const letter = record.communication ?? {};
+  const calls: Json[] = record.tool_calls ?? [];
+  return (
+    <div className="audit-entry">
+      <div className="row">
+        <Chip value={row.event} tone="info" />
+        {final ? (
+          <>
+            <OutcomeChip outcome={final.outcome} routed={false} /> <span className="muted">by {final.decided_by}</span>
+          </>
+        ) : (
+          <span className="muted">awaiting review</span>
+        )}
+        <span className="muted">
+          agent: {agent.outcome} at {agent.confidence != null ? `${Math.round(agent.confidence * 100)}%` : "?"}
+        </span>
+        {review && (
+          <span className="muted">
+            {review.action} by {review.reviewer_id}
+          </span>
+        )}
+        <span className="muted">letter: {String(letter.status ?? "").replace(/_/g, " ")}</span>
+        <span className="spacer" />
+        <span className="faint">{time(row.event_at)}</span>
+      </div>
+      {(review?.comment || review?.reason) && <div className="audit-note">“{review.reason ?? review.comment}”</div>}
+      <div className="audit-versions faint mono">
+        commit {versions.agent_orchestration ?? "?"} · {versions.prompts ?? "prompts ?"} · model {versions.model ?? "?"} · PDS{" "}
+        {versions.pds_corpus_version ?? "?"}
+      </div>
+      {calls.length > 0 && (
+        <table className="audit-calls">
+          <thead>
+            <tr>
+              <th>Stage</th>
+              <th>Tool</th>
+              <th>Arguments</th>
+              <th>Result digest</th>
+            </tr>
+          </thead>
+          <tbody>
+            {calls.map((call, n) => (
+              <tr key={n}>
+                <td>{call.stage}</td>
+                <td className="mono nowrap">{call.tool}</td>
+                <td className="mono">
+                  {Object.entries(call.args ?? {})
+                    .filter(([, value]) => value != null)
+                    .map(([key, value]) => `${key}=${Array.isArray(value) ? value.join(", ") : String(value)}`)
+                    .join("  ")}
+                </td>
+                <td className="mono faint">{call.result_digest}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <details className="audit-raw">
+        <summary>
+          Stored record <span className="faint mono" title="SHA-256 of the locked JSON copy">sha256 {row.record_sha256.slice(0, 16)}…</span>
+        </summary>
+        <div className="faint mono">{row.evidence_key}</div>
+        <JsonView value={record} />
+      </details>
+    </div>
   );
 }
 

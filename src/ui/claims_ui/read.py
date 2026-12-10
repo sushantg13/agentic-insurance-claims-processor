@@ -22,7 +22,7 @@ from typing import Any
 from botocore.exceptions import ClientError
 
 # A claim in one of these has finished the pipeline.
-FINAL = ("DECIDED", "ROUTED", "FLAGGED", "INELIGIBLE")
+FINAL = ("DECIDED", "ROUTED", "FINALISED", "FLAGGED", "INELIGIBLE")
 # A claim not in a final status and not updated for this long is shown as stuck.
 STUCK_AFTER = timedelta(minutes=15)
 # Logs are searched from this long before the claim was submitted.
@@ -42,6 +42,7 @@ class Config:
     pds_sources_bucket: str = ""
     inbox_bucket: str = ""
     intake_log_table: str = ""
+    audit_table: str = ""
     log_groups: dict[str, str] = field(default_factory=dict)  # stage name -> log group
     dlq_urls: dict[str, str] = field(default_factory=dict)  # queue name -> url
     pipe_prefix: str = ""
@@ -66,6 +67,7 @@ class Reader:
         self.claims = dynamodb.Table(config.claims_table)
         self.pds = dynamodb.Table(config.pds_table) if config.pds_table else None
         self.intake_log = dynamodb.Table(config.intake_log_table) if config.intake_log_table else None
+        self.audit = dynamodb.Table(config.audit_table) if config.audit_table else None
         self.sqs = sqs
         self.logs = logs
         self.pipes = pipes
@@ -203,6 +205,60 @@ class Reader:
         results = [plain(item) for item in _scan(self.intake_log) if str(item.get("source", "")).startswith(prefix)]
         return sorted(results, key=lambda item: item.get("recorded_at", ""))
 
+    # --- business metrics ---
+
+    def metrics(self) -> dict:
+        """Claurich's two measures, from the claims as they stand.
+
+        - Auto-decision rate: claims the agent decided without an assessor, of all claims that have
+          finished the pipeline (decided, routed, finalised, flagged or ineligible).
+        - Agreement rate: reviews where the assessor agreed with the agent, of all reviews.
+        """
+        items = _scan(self.claims)
+        status = [item.get("status") for item in items]
+        finished = sum(s in ("DECIDED", "ROUTED", "FINALISED", "FLAGGED", "INELIGIBLE") for s in status)
+        auto = status.count("DECIDED")
+        actions = [item["review"]["action"] for item in items if item.get("review")]
+        agreed = actions.count("agree")
+        return {
+            "auto_decision": {"count": auto, "of": finished, "rate": auto / finished if finished else None, "target": 0.8},
+            "agreement": {"count": agreed, "of": len(actions), "rate": agreed / len(actions) if actions else None, "target": 0.75},
+            "awaiting_review": status.count("ROUTED"),
+            "reviews": {action: actions.count(action) for action in ("agree", "override", "challenge")},
+        }
+
+    # --- audit trail ---
+
+    def audit_records(self, claim_id: str) -> list[dict]:
+        """Every audit record for a claim, oldest first."""
+        if self.audit is None:
+            return []
+        from boto3.dynamodb.conditions import Key
+
+        items, kwargs = [], {"KeyConditionExpression": Key("claim_id").eq(claim_id)}
+        while True:
+            page = self.audit.query(**kwargs)
+            items += page["Items"]
+            if "LastEvaluatedKey" not in page:
+                break
+            kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+        return [_audit_row(plain(item)) for item in items]
+
+    def search_audit(self, policyholder: str = "", date: str = "", outcome: str = "", limit: int = 200) -> list[dict]:
+        """Audit records by policyholder, by day (YYYY-MM-DD) or by outcome, newest first."""
+        from boto3.dynamodb.conditions import Key
+
+        if policyholder:
+            index, key = "by_policyholder", Key("policyholder_id").eq(policyholder)
+        elif date:
+            index, key = "by_date", Key("event_date").eq(date)
+        elif outcome:
+            index, key = "by_outcome", Key("outcome").eq(outcome)
+        else:
+            raise NotFound("give a policyholder, a date or an outcome")
+        page = self.audit.query(IndexName=index, KeyConditionExpression=key, ScanIndexForward=False, Limit=limit)
+        return [_audit_row(plain(item)) for item in page["Items"]]
+
     # --- answer key ---
 
     def expected(self, claim_id: str) -> dict | None:
@@ -227,6 +283,11 @@ def _scan(table: Any) -> list[dict]:
         if "LastEvaluatedKey" not in page:
             return items
         kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+
+def _audit_row(item: dict) -> dict:
+    return {key: item.get(key) for key in ("claim_id", "event_key", "event", "event_at", "recorded_at", "policyholder_id",
+                                           "outcome", "record", "record_sha256", "evidence_key")}
 
 
 def _pds_row(item: dict) -> dict:
@@ -258,6 +319,11 @@ def _row(item: dict, now: datetime) -> dict:
         "cover": item.get("coverage", {}).get("clause"),
         "outcome": decision.get("outcome"),
         "path": decision.get("routing_decision", {}).get("path"),
+        "rules": decision.get("routing_decision", {}).get("always_route_rules_triggered", []),
+        "final_outcome": item.get("final_determination", {}).get("outcome"),
+        "review_action": item.get("review", {}).get("action"),
+        "policyholder_id": item.get("policyholder_id"),
+        "decided_at": decision.get("decided_at"),
         "confidence": decision.get("confidence"),
         "submitted_at": item.get("submitted_at"),
         "updated_at": updated,

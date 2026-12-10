@@ -82,3 +82,7 @@ output "portal_url" {
 output "portal_user_pool_id" {
   value = module.auth.user_pool_id
 }
+
+output "audit_table" {
+  value = module.dynamodb.audit_table.name
+}

@@ -89,6 +89,11 @@ def test_the_list_has_one_row_per_claim_newest_update_first_and_marks_stuck_ones
         "cover": "4.3",
         "outcome": "approved",
         "path": "agent",
+        "rules": [],
+        "final_outcome": None,
+        "review_action": None,
+        "policyholder_id": None,
+        "decided_at": None,
         "confidence": 1,
         "submitted_at": "2026-12-08T05:00:00+00:00",
         "updated_at": "2026-12-08T05:30:00+00:00",
@@ -162,9 +167,10 @@ def test_the_api_serves_the_reader_and_404s_what_is_not_there(reader):
     assert client.get("/api/claims/CLM-2026-000101/expected").json()["sample"] == "home-burglary"
 
 
-def test_the_api_reads_everything_except_the_upload_routes(reader):
+def test_the_api_reads_everything_except_the_upload_and_review_routes(reader):
     routes = create_app(reader).routes
-    methods = {method for route in routes if route.path.startswith("/api") and "uploads" not in route.path
+    methods = {method for route in routes
+               if route.path.startswith("/api") and "uploads" not in route.path and not route.path.endswith("/review")
                for method in route.methods}
 
     assert methods == {"GET"}

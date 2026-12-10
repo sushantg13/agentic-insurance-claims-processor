@@ -73,3 +73,7 @@ output "portal_url" {
 output "portal_user_pool_id" {
   value = module.infra.portal_user_pool_id
 }
+
+output "audit_table" {
+  value = module.infra.audit_table
+}

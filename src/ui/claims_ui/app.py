@@ -1,7 +1,8 @@
 """The claims portal's API. Every route needs a signed-in user.
 
-Every route reads, except the two that sign upload links (uploads.py): even those write nothing
-themselves; the browser sends the files to S3 with the links.
+Every route reads, except two kinds: the review route records an assessor's Agree or Override on
+a routed claim (review.py), and the upload routes sign links (uploads.py) for the browser to send
+files to S3 with; they write nothing themselves.
 
 In AWS it runs in a Lambda behind API Gateway (see lambda_handler.py), with the names it needs in
 its environment. Locally, scripts/ui.sh looks up the same names from Terraform's outputs and starts
@@ -22,6 +23,7 @@ from pydantic import BaseModel
 from claims_ui.auth import AuthConfig, Forbidden, Unauthenticated, caller
 from claims_ui.pdf import markdown_to_pdf
 from claims_ui.read import Config, NotFound, Reader
+from claims_ui.review import Conflict, Reviewer, ReviewRefused
 from claims_ui.uploads import Refused, Uploader
 
 
@@ -38,6 +40,7 @@ def config_from_env() -> Config:
         pds_sources_bucket=os.environ.get("PDS_SOURCES_BUCKET", ""),
         inbox_bucket=os.environ.get("INBOX_BUCKET", ""),
         intake_log_table=os.environ.get("INTAKE_LOG_TABLE", ""),
+        audit_table=os.environ.get("AUDIT_TABLE", ""),
         expected_dir=Path(expected) if expected else None,
     )
 
@@ -69,6 +72,19 @@ def uploader_from_env() -> Uploader:
                     os.environ["PDS_SOURCES_BUCKET"], os.environ["INBOX_BUCKET"])
 
 
+def reviewer_from_env() -> Reviewer:
+    return Reviewer(boto3.resource("dynamodb").Table(os.environ["CLAIMS_TABLE"]))
+
+
+class Review(BaseModel):
+    action: str  # agree or override; challenge is not built yet
+    decided_at: str  # the recommendation the assessor was shown
+    comment: str | None = None
+    outcome: str | None = None
+    reason: str | None = None
+    letter: str | None = None
+
+
 class PdsUpload(BaseModel):
     product: str
     pds_id: str
@@ -85,7 +101,8 @@ class ClaimUpload(BaseModel):
     files: list[ClaimFile]
 
 
-def create_app(reader: Reader, auth: AuthConfig = AuthConfig(), uploader: Uploader | None = None) -> FastAPI:
+def create_app(reader: Reader, auth: AuthConfig = AuthConfig(), uploader: Uploader | None = None,
+               reviewer: Reviewer | None = None) -> FastAPI:
     def signed_in(request: Request) -> str:
         try:
             return caller(request.scope, auth)
@@ -136,6 +153,34 @@ def create_app(reader: Reader, auth: AuthConfig = AuthConfig(), uploader: Upload
     def health():
         return reader.health()
 
+    @app.get("/api/metrics")
+    def metrics():
+        return reader.metrics()
+
+    @app.get("/api/claims/{claim_id}/audit")
+    def claim_audit(claim_id: str):
+        return reader.audit_records(claim_id)
+
+    @app.get("/api/audit")
+    def audit_search(policyholder: str = "", date: str = "", outcome: str = ""):
+        return found(reader.search_audit, policyholder, date, outcome)
+
+    @app.post("/api/claims/{claim_id}/review")
+    def review(claim_id: str, body: Review, request: Request):
+        if reviewer is None:
+            raise HTTPException(status_code=503, detail="reviews are not configured here")
+        who = signed_in(request)
+        try:
+            if body.action == "agree":
+                return reviewer.agree(claim_id, body.decided_at, who, body.comment)
+            if body.action == "override":
+                return reviewer.override(claim_id, body.decided_at, who, body.outcome or "", body.reason, body.letter)
+            raise ReviewRefused("Challenge isn't available yet. Agree, or override with a reason.")
+        except Conflict as err:
+            raise HTTPException(status_code=409, detail=str(err)) from None
+        except ReviewRefused as err:
+            raise HTTPException(status_code=422, detail=str(err)) from None
+
     @app.get("/api/pds")
     def pds_list():
         return reader.list_pds()
@@ -175,4 +220,4 @@ def create_app(reader: Reader, auth: AuthConfig = AuthConfig(), uploader: Upload
 
 def app() -> FastAPI:
     """For uvicorn's --factory: the app with real AWS clients."""
-    return create_app(reader_from_env(), auth_from_env(), uploader_from_env())
+    return create_app(reader_from_env(), auth_from_env(), uploader_from_env(), reviewer_from_env())

@@ -21,3 +21,7 @@ output "pds_table" {
     stream_arn = aws_dynamodb_table.pds.stream_arn
   }
 }
+
+output "audit_table" {
+  value = { name = aws_dynamodb_table.audit.name, arn = aws_dynamodb_table.audit.arn }
+}

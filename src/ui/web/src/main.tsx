@@ -5,7 +5,9 @@ import { LOCAL, currentSession } from "./auth";
 import { ClaimPage } from "./components/ClaimPage";
 import { ClaimsList } from "./components/ClaimsList";
 import { Login } from "./components/Login";
-import { AssessorHome, Shell } from "./components/Shell";
+import { Shell } from "./components/Shell";
+import { AssessorClaim } from "./components/assessor/AssessorClaim";
+import { AssessorHome } from "./components/assessor/AssessorHome";
 import { Welcome, chosenView, rememberView, type View } from "./components/Welcome";
 import "./styles.css";
 
@@ -30,13 +32,13 @@ function App() {
 
   return (
     <Shell email={email} view={view} onSwitch={choose}>
-      {view === "developer" ? <DeveloperPages /> : <AssessorHome onSwitch={choose} />}
+      <Pages view={view} />
     </Shell>
   );
 }
 
-// The developer pages, chosen by the URL hash: #/ is the list, #/claims/<id> one claim.
-function DeveloperPages() {
+// The pages, chosen by the URL hash: #/ is the list, #/claims/<id> one claim. Each view has its own.
+function Pages({ view }: { view: View }) {
   const [hash, setHash] = useState(location.hash);
   useEffect(() => {
     const changed = () => {
@@ -47,7 +49,9 @@ function DeveloperPages() {
     return () => window.removeEventListener("hashchange", changed);
   }, []);
   const claim = hash.match(/^#\/claims\/(.+)$/);
-  return claim ? <ClaimPage claimId={decodeURIComponent(claim[1])} /> : <ClaimsList />;
+  const id = claim && decodeURIComponent(claim[1]);
+  if (view === "assessor") return id ? <AssessorClaim claimId={id} /> : <AssessorHome />;
+  return id ? <ClaimPage claimId={id} /> : <ClaimsList />;
 }
 
 createRoot(document.getElementById("root")!).render(

@@ -7,6 +7,11 @@ export type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-an
 
 export interface ClaimRow {
   claim_id: string;
+  policyholder_id: string | null;
+  rules: string[];
+  final_outcome: string | null;
+  review_action: string | null;
+  decided_at: string | null;
   product: string | null;
   event_type: string | null;
   amount: number | null;
@@ -70,6 +75,42 @@ async function post<T>(path: string, body: unknown): Promise<T> {
     body: JSON.stringify(body),
   });
   return response.json() as Promise<T>;
+}
+
+export interface Rate {
+  count: number;
+  of: number;
+  rate: number | null;
+  target: number;
+}
+
+export interface Metrics {
+  auto_decision: Rate;
+  agreement: Rate;
+  awaiting_review: number;
+  reviews: Record<string, number>;
+}
+
+export interface AuditRow {
+  claim_id: string;
+  event_key: string;
+  event: "decided" | "routed" | "reviewed";
+  event_at: string;
+  recorded_at: string;
+  policyholder_id: string;
+  outcome: string;
+  record: Json;
+  record_sha256: string;
+  evidence_key: string;
+}
+
+export interface ReviewBody {
+  action: "agree" | "override";
+  decided_at: string;
+  comment?: string;
+  outcome?: string;
+  reason?: string;
+  letter?: string;
 }
 
 export interface PdsRow {
@@ -144,6 +185,9 @@ const claim = (id: string) => `/api/claims/${encodeURIComponent(id)}`;
 export const api = {
   me: () => get<{ email: string }>("/api/me"),
   pds: () => get<PdsRow[]>("/api/pds"),
+  metrics: () => get<Metrics>("/api/metrics"),
+  audit: (id: string) => get<AuditRow[]>(`${claim(id)}/audit`),
+  review: (id: string, body: ReviewBody) => post<Json>(`${claim(id)}/review`, body),
   uploadPds: (body: { product: string; pds_id: string; size: number }) => post<UploadLink>("/api/uploads/pds", body),
   uploadClaim: (body: { claim_id: string; files: { name: string; size: number }[] }) =>
     post<{ folder: string; uploads: UploadLink[] }>("/api/uploads/claim", body),
