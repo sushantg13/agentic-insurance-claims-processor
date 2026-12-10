@@ -125,12 +125,15 @@ def test_d2_3_an_unverified_email_is_rejected(lambda_api):
 def test_d2_3_every_route_needs_a_user():
     """No route may skip the check: called with no identity, each one answers 401."""
     client = TestClient(create_app(StubReader(), V2))
-    paths = [route.path for route in create_app(StubReader(), V2).routes if route.path.startswith("/api")]
+    routes = [route for route in create_app(StubReader(), V2).routes if route.path.startswith("/api")]
 
-    assert paths
-    for path in paths:
-        url = path.replace("{claim_id}", "CLM-1").replace("{name:path}", "x.json").replace("{pds_id}", "P")
-        assert client.get(url, params={"path": "x.md"}).status_code == 401, path
+    assert routes
+    for route in routes:
+        url = (route.path.replace("{claim_id}", "CLM-1").replace("{name:path}", "x.json").replace("{pds_id}", "P")
+               .replace("{folder:path}", "portal/x"))
+        for method in route.methods:
+            response = client.request(method, url, params={"path": "x.md"}, json={})
+            assert response.status_code == 401, f"{method} {route.path}"
 
 
 # --- outside Lambda ---

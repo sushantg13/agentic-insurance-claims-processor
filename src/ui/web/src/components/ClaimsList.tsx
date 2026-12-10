@@ -2,6 +2,8 @@ import { useState } from "react";
 import { api, type ClaimRow } from "../api";
 import { Chip, Failed, ago, money, useLoad } from "./common";
 import { Key, OutcomeChip } from "./Key";
+import { PdsLibrary } from "./PdsLibrary";
+import { UploadClaim, UploadPds } from "./Uploads";
 
 const FILTERS: Record<string, (row: ClaimRow) => boolean> = {
   All: () => true,
@@ -30,6 +32,7 @@ export function ClaimsList() {
   const [filter, setFilter] = useState("All");
   const { data, error } = useLoad(api.claims, [], 10000);
   const [showKey, setShowKey] = useState(() => remembered());
+  const [dialog, setDialog] = useState<"" | "pds" | "claim">("");
   const rows = (data ?? []).filter(FILTERS[filter]);
   const toggleKey = (open: boolean) => {
     setShowKey(open);
@@ -53,6 +56,12 @@ export function ClaimsList() {
         ))}
         <button className={showKey ? "on" : ""} onClick={() => toggleKey(!showKey)}>
           Key
+        </button>
+        <button className="primary" onClick={() => setDialog("claim")}>
+          Upload claim
+        </button>
+        <button className="primary" onClick={() => setDialog("pds")}>
+          Upload PDS
         </button>
       </div>
       <HealthBar />
@@ -105,6 +114,9 @@ export function ClaimsList() {
         </div>
         {showKey && <Key onClose={() => toggleKey(false)} />}
       </div>
+      <PdsLibrary />
+      {dialog === "pds" && <UploadPds onClose={() => setDialog("")} />}
+      {dialog === "claim" && <UploadClaim onClose={() => setDialog("")} />}
     </div>
   );
 }

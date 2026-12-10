@@ -49,7 +49,7 @@ data "archive_file" "portal_api" {
   }
 }
 
-# FastAPI and Mangum for the portal API. Build with scripts/build_portal_layer.sh first.
+# FastAPI, Mangum and the PDF libraries for the portal API. Build with scripts/build_portal_layer.sh first.
 data "archive_file" "portal_layer" {
   type        = "zip"
   source_dir  = "${path.module}/.build/portal-layer"
@@ -535,4 +535,9 @@ module "portal" {
   log_groups             = local.log_groups
   dead_letter_queues     = { for name, queue in local.dead_letter_queues : name => queue.url }
   dead_letter_queue_arns = { for name, queue in local.dead_letter_queues : name => queue.arn }
+  pds_table              = module.dynamodb.pds_table
+  intake_log_table       = module.dynamodb.intake_log_table
+  pds_sources_bucket     = module.s3.pds_sources_bucket
+  inbox_bucket           = module.s3.inbox_bucket
+  local_origins          = var.portal_local_origins
 }

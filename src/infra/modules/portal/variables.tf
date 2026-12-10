@@ -71,3 +71,24 @@ variable "dead_letter_queue_arns" {
   description = "Queue name to dead-letter queue ARN, for the permission to count them."
   type        = map(string)
 }
+
+variable "pds_table" {
+  type = object({ name = string, arn = string, stream_arn = string })
+}
+
+variable "intake_log_table" {
+  type = object({ name = string, arn = string })
+}
+
+variable "pds_sources_bucket" {
+  type = object({ id = string, arn = string })
+}
+
+variable "inbox_bucket" {
+  type = object({ id = string, arn = string })
+}
+
+variable "local_origins" {
+  description = "Extra page addresses that may upload, such as the local portal from scripts/ui.sh."
+  type        = list(string)
+}

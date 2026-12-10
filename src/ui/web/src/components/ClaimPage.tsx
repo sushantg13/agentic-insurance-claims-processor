@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, type Json } from "../api";
+import { api, openPdsPdf, type Json } from "../api";
 import { COVER, Chip, Failed, FactHoverProvider, Json as JsonView, money, time, useFactHover, useLoad } from "./common";
 import { HealthBar } from "./ClaimsList";
 import { OutcomeChip } from "./Key";
@@ -17,6 +17,11 @@ export function ClaimPage({ claimId }: { claimId: string }) {
         <div className="topbar">
           <a href="#/">← Claims</a>
           <span className="spacer" />
+          {claim?.pds_id && (
+            <button onClick={() => openPdsPdf(claim.pds_id)} title="This claim's PDS, as a PDF in a new tab">
+              PDS {claim.pds_id}
+            </button>
+          )}
           <button className={live ? "on" : ""} onClick={() => setLive(!live)}>
             {live ? "Live: refreshing every 5s" : "Live off"}
           </button>

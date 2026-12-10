@@ -1,4 +1,5 @@
-// Calls to the portal API. Every route is a GET and carries the signed-in user's ID token.
+// Calls to the portal API, each carrying the signed-in user's ID token. Everything is a GET except
+// the two upload routes, which only sign links; the files then go straight to S3.
 
 import { currentSession, signOut } from "./auth";
 
@@ -37,21 +38,116 @@ export interface LogLine {
   message: string;
 }
 
-async function get<T>(path: string): Promise<T> {
+async function call(path: string, init: RequestInit = {}): Promise<Response> {
   const session = currentSession();
-  const response = await fetch(path, session ? { headers: { Authorization: `Bearer ${session.idToken}` } } : {});
+  const headers = new Headers(init.headers);
+  if (session) headers.set("Authorization", `Bearer ${session.idToken}`);
+  const response = await fetch(path, { ...init, headers });
   // Signed out or expired: back to the sign-in screen.
   if (response.status === 401 && session) signOut();
   if (!response.ok) {
-    throw new Error(`${response.status} ${(await response.text()).slice(0, 200)}`);
+    const text = await response.text();
+    // FastAPI's refusals carry a sentence meant for people in "detail".
+    let detail = text.slice(0, 300);
+    try {
+      detail = JSON.parse(text).detail ?? detail;
+    } catch {
+      // Not JSON: keep the text.
+    }
+    throw new Error(typeof detail === "string" ? detail : `${response.status} ${text.slice(0, 200)}`);
   }
+  return response;
+}
+
+async function get<T>(path: string): Promise<T> {
+  return (await call(path)).json() as Promise<T>;
+}
+
+async function post<T>(path: string, body: unknown): Promise<T> {
+  const response = await call(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
   return response.json() as Promise<T>;
+}
+
+export interface PdsRow {
+  pds_id: string;
+  product: string | null;
+  status: "RECEIVED" | "BUNDLED" | "READY" | "FAILED" | string;
+  received_at: string | null;
+  ready_at: string | null;
+  failed_at: string | null;
+  exclusions: number | null;
+  problems: string[];
+  uploaded_by: string | null;
+  adopted: boolean;
+}
+
+export interface UploadLink {
+  name: string;
+  key: string;
+  url: string;
+  fields: Record<string, string>;
+}
+
+export interface IntakeResult {
+  source: string;
+  outcome: string;
+  claim_id?: string;
+  reasons: string[];
+  recorded_at: string;
+}
+
+/** Sends one file to S3 with a signed upload link. */
+export async function sendFile(link: UploadLink, file: Blob): Promise<void> {
+  const form = new FormData();
+  for (const [name, value] of Object.entries(link.fields)) form.append(name, value);
+  form.append("file", file); // S3 requires the file to be the last field
+  const response = await fetch(link.url, { method: "POST", body: form });
+  if (!response.ok) {
+    const text = await response.text();
+    const message = text.match(/<Message>(.*?)<\/Message>/)?.[1];
+    throw new Error(`${link.name}: upload failed (${response.status}${message ? `: ${message}` : ""})`);
+  }
+}
+
+/**
+ * Opens a PDS as a PDF in a new tab. A plain link can't carry the sign-in token, so the tab opens
+ * first (inside the click, so it isn't blocked), then shows the PDF once it has been fetched.
+ */
+export async function openPdsPdf(pdsId: string): Promise<void> {
+  const tab = window.open("", "_blank");
+  if (tab) {
+    tab.document.title = `${pdsId} — loading`;
+    tab.document.body.style.font = "14px system-ui, sans-serif";
+    tab.document.body.textContent = `Preparing ${pdsId}…`;
+  }
+  try {
+    const blob = await (await call(`/api/pds/${encodeURIComponent(pdsId)}/pdf`)).blob();
+    const url = URL.createObjectURL(blob);
+    if (tab) tab.location.href = url;
+    else window.location.href = url;
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (err) {
+    const message = err instanceof Error && /not found/.test(err.message)
+      ? `${pdsId} hasn't been ingested yet, so there is no PDS to show.`
+      : `Couldn't open ${pdsId}: ${err instanceof Error ? err.message : err}`;
+    if (tab) tab.document.body.textContent = message;
+    else alert(message);
+  }
 }
 
 const claim = (id: string) => `/api/claims/${encodeURIComponent(id)}`;
 
 export const api = {
   me: () => get<{ email: string }>("/api/me"),
+  pds: () => get<PdsRow[]>("/api/pds"),
+  uploadPds: (body: { product: string; pds_id: string; size: number }) => post<UploadLink>("/api/uploads/pds", body),
+  uploadClaim: (body: { claim_id: string; files: { name: string; size: number }[] }) =>
+    post<{ folder: string; uploads: UploadLink[] }>("/api/uploads/claim", body),
+  uploadResult: (folder: string) => get<IntakeResult[]>(`/api/uploads/claim/${folder}`),
   claims: () => get<ClaimRow[]>("/api/claims"),
   health: () => get<Health>("/api/health"),
   claim: (id: string) => get<Json>(claim(id)),
